@@ -61,11 +61,19 @@ class Kpcrudy extends BaseConfig
      * projecte en lloc del bloc d'avisos propi: tipus => clau de flashdata.
      * Tipus: success, danger, warning, info. Exemple, amb els noms habituals de
      * CodeIgniter: ['success' => 'message', 'danger' => 'error', 'warning' => 'warning'].
-     * Els tipus que no hi siguin es continuen mostrant dins el CRUD.
+     * Els tipus que no hi siguin es continuen mostrant dins el CRUD. La clau 'details'
+     * rep les línies de detall (list<string>) d'una acció en bloc a mitges.
      *
      * @var array<string, string>
      */
     public array $flashKeys = [];
+
+    /**
+     * Si els missatges d'error de desar o esborrar porten el text de l'excepció (que
+     * sempre va al registre d'errors): null = només fora de producció, false = mai
+     * (cap detall intern a la pantalla), true = sempre.
+     */
+    public ?bool $errorDetails = null;
 
     public int $perPage = 25;
 

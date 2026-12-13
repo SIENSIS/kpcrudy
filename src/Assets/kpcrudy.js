@@ -57,6 +57,107 @@
         });
     });
 
+    // La llista d'un menú obert es col·loca amb position: fixed al costat del botó (a sota,
+    // o a sobre si no hi cap), perquè el .table-responsive de la llista (overflow: auto)
+    // no la retalli ni faci aparèixer una barra de desplaçament a la taula. Segueix el
+    // desplaçament i la mida de la finestra, i Escape el tanca. Estils per CSSOM (CSP).
+    var MENU_GAP = 4;
+    var MENU_MARGIN = 8;
+    var MENU_PROPS = ['position', 'top', 'left', 'right', 'bottom', 'marginTop', 'maxHeight', 'overflowY'];
+
+    function menuParts(menu) {
+        var summary = null;
+        var list = null;
+
+        Array.prototype.forEach.call(menu.children, function (child) {
+            if (child.tagName === 'SUMMARY') { summary = child; }
+            if (child.classList.contains('kp-menu-list')) { list = child; }
+        });
+
+        return { summary: summary, list: list };
+    }
+
+    function placeMenu(menu) {
+        var parts = menuParts(menu);
+        if (!parts.summary || !parts.list) { return; }
+
+        var list = parts.list;
+        var box = parts.summary.getBoundingClientRect();
+        var viewWidth = document.documentElement.clientWidth;
+        var viewHeight = document.documentElement.clientHeight;
+
+        list.style.position = 'fixed';
+        list.style.right = 'auto';
+        list.style.bottom = 'auto';
+        list.style.marginTop = '0';
+        list.style.maxHeight = '';
+        list.style.overflowY = '';
+
+        var width = list.offsetWidth;
+        var height = list.offsetHeight;
+        var below = viewHeight - box.bottom - MENU_GAP - MENU_MARGIN;
+        var above = box.top - MENU_GAP - MENU_MARGIN;
+        var up = height > below && above > below;
+        var room = Math.max(up ? above : below, 80);
+
+        if (height > room) {
+            list.style.maxHeight = room + 'px';
+            list.style.overflowY = 'auto';
+        }
+
+        var top = up ? box.top - MENU_GAP - Math.min(height, room) : box.bottom + MENU_GAP;
+        var left = Math.max(Math.min(box.right - width, viewWidth - width - MENU_MARGIN), MENU_MARGIN);
+
+        list.style.top = Math.round(top) + 'px';
+        list.style.left = Math.round(left) + 'px';
+        list.setAttribute('data-kp-placement', up ? 'top' : 'bottom');
+    }
+
+    function resetMenu(menu) {
+        var list = menuParts(menu).list;
+        if (!list) { return; }
+
+        MENU_PROPS.forEach(function (property) { list.style[property] = ''; });
+        list.removeAttribute('data-kp-placement');
+    }
+
+    function openMenus() {
+        return document.querySelectorAll('.kpcrudy details.kp-menu[open]');
+    }
+
+    // L'esdeveniment toggle no puja: s'escolta en la fase de captura
+    document.addEventListener('toggle', function (e) {
+        var menu = e.target;
+        if (!menu || menu.tagName !== 'DETAILS' || !menu.classList.contains('kp-menu') || !menu.closest('.kpcrudy')) { return; }
+
+        if (menu.open) {
+            openMenus().forEach(function (other) {
+                if (other !== menu) { other.removeAttribute('open'); }
+            });
+            placeMenu(menu);
+        } else {
+            resetMenu(menu);
+        }
+    }, true);
+
+    function followMenus() {
+        openMenus().forEach(placeMenu);
+    }
+
+    window.addEventListener('resize', followMenus);
+    document.addEventListener('scroll', followMenus, true);
+
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Escape') { return; }
+
+        openMenus().forEach(function (menu) {
+            var inside = menu.contains(document.activeElement);
+            menu.removeAttribute('open');
+            var summary = menuParts(menu).summary;
+            if (inside && summary) { summary.focus(); }
+        });
+    });
+
     // Relacions amb cerca AJAX (setRelation(..., ['ajax' => true])): el camp visible
     // cerca a base/lookup i el camp ocult guarda l'id triat. Els camps N-N
     // (setRelationNN(..., ['ajax' => true]), data-kp-multiple) guarden cada valor triat

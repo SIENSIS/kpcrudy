@@ -274,6 +274,12 @@ class Crud
      */
     protected array $whereCallbacks = [];
 
+    /**
+     * Com s'anomena un registre als resultats d'una acció en bloc (recordLabel()):
+     * un nom de columna o fn (array $row): string; null = automàtic.
+     */
+    protected Closure|string|null $recordLabel = null;
+
     protected ?bool $softDeletes   = null;
     protected string $deletedField = 'deleted_at';
     protected ?string $createdField = null;
@@ -334,6 +340,16 @@ class Crud
      * Si ja s'han comprovat les rutes dels CRUD en aquesta petició (checkRoutes()).
      */
     protected static bool $routesChecked = false;
+
+    /**
+     * Les operacions pròpies que routes() accepta a l'opció 'without'.
+     */
+    /**
+     * Com a molt, tantes línies de detall al resultat d'una acció en bloc (després, "i N més").
+     */
+    protected const MAX_BULK_DETAILS = 50;
+
+    protected const ROUTE_OPERATIONS = ['add', 'export', 'import', 'bulk', 'trash', 'emptytrash', 'restore', 'purge', 'edit', 'show', 'delete'];
 
     /**
      * Si render() ha d'aturar-se i lliurar el CRUD a Crud::capture().
@@ -589,6 +605,19 @@ class Crud
     public function filters(array $fields): static
     {
         $this->filterFields = array_values($fields);
+
+        return $this;
+    }
+
+    /**
+     * Com es nomena un registre a les línies de resultat d'esborrar, restaurar o
+     * eliminar en bloc (els que no s'han pogut fer, amb el motiu): una columna
+     * ('title') o fn (array $row): string. Per defecte, la columna 'label' de tree(),
+     * o bé title, name o label si hi són, o bé #id.
+     */
+    public function recordLabel(Closure|string $label): static
+    {
+        $this->recordLabel = $label;
 
         return $this;
     }
@@ -1285,6 +1314,9 @@ class Crud
 
     /**
      * fn (string $id, array $row, bool $purge): void
+     *
+     * S'executa dins la transacció del registre: una excepció la desfà (el registre
+     * no s'esborra) i el resultat en bloc el mostra com a no fet.
      */
     public function afterDelete(Closure $callback): static
     {
@@ -1293,6 +1325,8 @@ class Crud
 
     /**
      * fn (string $id, array $row): void
+     *
+     * S'executa dins la transacció del registre, com afterDelete().
      */
     public function afterRestore(Closure $callback): static
     {
@@ -1917,7 +1951,16 @@ class Crud
      * segona ruta amb un nom que ja existeix, i les URL de les operacions
      * (add, edit/5...) quedarien sense ruta. route_to('clients') dona la base.
      *
-     * @param array<string, mixed> $options Opcions de ruta (filter, as...)
+     * L'opció 'without' diu quines URL pròpies NO ofereix aquest CRUD, perquè
+     * checkRoutes() no avisi d'una ruta del projecte que les fa servir (p. ex. una
+     * pantalla d'importació pròpia a "admin/clients/import" quan el CRUD no crida
+     * enableImport()). Valors: add, export, import, bulk, trash (també emptytrash,
+     * restore i purge), edit, show, delete.
+     *
+     *     Crud::routes($routes, 'admin/clients', 'Admin::clients', ['without' => ['import']]);
+     *     $routes->get('admin/clients/import', 'ClientImport::index'); // abans o després
+     *
+     * @param array<string, mixed> $options Opcions de ruta (filter, as, without...)
      */
     public static function routes(RouteCollection $routes, string $path, string $handler, array $options = []): void
     {
@@ -1927,13 +1970,40 @@ class Crud
         // de l'operació són el grup següent
         $next = preg_match_all('/\((?!\?)/', $path) + 1;
 
-        // La marca 'kpcrudy' permet trobar aquestes rutes a checkRoutes()
-        $options['kpcrudy'] = true;
+        $without = array_values(array_unique(array_map('strval', (array) ($options['without'] ?? []))));
+        unset($options['without']);
+
+        foreach ($without as $operation) {
+            if (! in_array($operation, static::ROUTE_OPERATIONS, true)) {
+                throw new RuntimeException(lang('Kpcrudy.exceptions.unknownRouteOperation', [$operation, implode(', ', static::ROUTE_OPERATIONS)]));
+            }
+        }
+
+        // La marca 'kpcrudy' permet trobar aquestes rutes a checkRoutes() i hi desa les URL que no ofereix
+        $options['kpcrudy'] = ['without' => $without];
 
         $routes->match(['GET', 'POST'], $path, $handler, $options);
 
         unset($options['as']);
         $routes->match(['GET', 'POST'], $path . '/(:any)', $handler . '/$' . $next, $options);
+    }
+
+    /**
+     * Les URL d'exemple que ofereix un CRUD segons l'opció 'without' de routes().
+     *
+     * @param list<string> $samples
+     *
+     * @return list<string>
+     */
+    protected static function offeredSamples(array $samples, mixed $marker): array
+    {
+        $without = is_array($marker) ? (array) ($marker['without'] ?? []) : [];
+
+        if (in_array('trash', $without, true)) {
+            $without = [...$without, 'emptytrash', 'restore', 'purge'];
+        }
+
+        return array_values(array_filter($samples, static fn (string $sample): bool => ! in_array(explode('/', $sample)[0], $without, true)));
     }
 
     /**
@@ -1953,7 +2023,7 @@ class Crud
 
         static::$routesChecked = true;
         $collection            = service('routes');
-        $samples               = ['add', 'trash', 'export', 'import', 'bulk', 'emptytrash', 'edit/1', 'show/1', 'delete/1', 'restore/1', 'purge/1'];
+        $all                   = ['add', 'trash', 'export', 'import', 'bulk', 'emptytrash', 'edit/1', 'show/1', 'delete/1', 'restore/1', 'purge/1'];
 
         // CodeIgniter 4.4 desa els verbs en minúscules; a partir de la 4.5, en majúscules
         foreach (['GET', 'POST', 'get', 'post'] as $verb) {
@@ -1972,6 +2042,7 @@ class Crud
 
                 $base     = substr($key, 0, -5);
                 $position = array_search($key, $keys, true);
+                $samples  = static::offeredSamples($all, $collection->getRoutesOptions($key, $verb)['kpcrudy']);
 
                 foreach ($keys as $index => $other) {
                     if (in_array($other, $own, true)) {
@@ -1992,7 +2063,7 @@ class Crud
                     if ($index < $position && ! str_contains($base, '(')) {
                         foreach ($samples as $sample) {
                             if (@preg_match('#^' . $other . '$#u', $base . '/' . $sample) === 1) {
-                                throw new RuntimeException(lang('Kpcrudy.exceptions.routeCaptures', [$verb, $other, $base . '/' . $sample, $base]));
+                                throw new RuntimeException(lang('Kpcrudy.exceptions.routeCaptures', [$verb, $other, $base . '/' . $sample, $base, explode('/', $sample)[0]]));
                             }
                         }
                     }
@@ -2489,6 +2560,31 @@ class Crud
         $this->booted = true;
     }
 
+    /**
+     * El valor per defecte d'una columna tal com el dona getFieldData(), sense la sintaxi SQL que
+     * hi deixen alguns controladors: SQLite torna el literal (`'text'`, `''`, `NULL`) i PostgreSQL
+     * hi afegeix el tipus (`'text'::character varying`). MySQL ja el dona net. Les expressions
+     * (`CURRENT_TIMESTAMP`, `now()`, números) es deixen tal com són.
+     */
+    protected static function schemaDefault(mixed $default): mixed
+    {
+        if (! is_string($default)) {
+            return $default;
+        }
+
+        $value = trim($default);
+
+        if (strcasecmp($value, 'NULL') === 0 || preg_match('/^NULL::[\w\s]+$/i', $value) === 1) {
+            return null;
+        }
+
+        if (preg_match("/^'((?:[^']|'')*)'(?:::[\w\s\[\]]+)?$/s", $value, $m) === 1) {
+            return str_replace("''", "'", $m[1]);
+        }
+
+        return $default;
+    }
+
     protected function loadMeta(): void
     {
         if (! $this->db->tableExists($this->table)) {
@@ -2500,7 +2596,7 @@ class Crud
                 'type'       => strtolower((string) ($field->type ?? '')),
                 'max_length' => isset($field->max_length) ? (int) $field->max_length : null,
                 'nullable'   => (bool) ($field->nullable ?? true),
-                'default'    => $field->default ?? null,
+                'default'    => static::schemaDefault($field->default ?? null),
                 'primary'    => ! empty($field->primary_key),
                 'enum'       => null,
             ];
@@ -2981,12 +3077,23 @@ class Crud
             return $this->redirectToList('success', is_string($result) ? $result : lang('Kpcrudy.bulkDone', [count($ids)]));
         }
 
-        $count = 0;
+        $posted  = count(array_unique(array_filter(array_map(static fn ($id): string => is_scalar($id) ? (string) $id : '', (array) $this->request->getPost('ids')), static fn (string $id): bool => $id !== '')));
+        $count   = 0;
+        $details = [];
 
-        foreach ($ids as $id) {
+        // En un arbre, primer els fills (esborrar) o primer els pares (restaurar)
+        foreach ($this->bulkOrder($ids, $action === 'restore') as $id) {
             $record = $this->findRecord($id, $trash);
 
-            if ($record === null || ! $this->can($action, $record)) {
+            if ($record === null) {
+                $details[] = lang('Kpcrudy.bulkItem', [$this->labelOfRecord([], $id), lang('Kpcrudy.notFound')]);
+
+                continue;
+            }
+
+            if (! $this->can($action, $record)) {
+                $details[] = lang('Kpcrudy.bulkItem', [$this->labelOfRecord($record, $id), lang('Kpcrudy.notAllowed')]);
+
                 continue;
             }
 
@@ -2998,10 +3105,100 @@ class Crud
 
             if ($result === true) {
                 $count++;
+            } else {
+                $details[] = lang('Kpcrudy.bulkItem', [$this->labelOfRecord($record, $id), $result]);
             }
         }
 
-        return $this->redirectToList($count === count($ids) ? 'success' : 'warning', lang('Kpcrudy.bulkDone', [$count]));
+        // Seleccionats però fora de l'abast del CRUD (where(), paperera...): no s'anomenen
+        if ($posted > count($ids)) {
+            $details[] = lang('Kpcrudy.bulkOutOfScope', [$posted - count($ids)]);
+        }
+
+        $failed = max($posted, count($ids)) - $count;
+
+        if ($failed === 0) {
+            return $this->redirectToList('success', lang('Kpcrudy.bulkDone', [$count]));
+        }
+
+        if (count($details) > static::MAX_BULK_DETAILS) {
+            $more    = count($details) - static::MAX_BULK_DETAILS;
+            $details = [...array_slice($details, 0, static::MAX_BULK_DETAILS), lang('Kpcrudy.bulkMore', [$more])];
+        }
+
+        $this->flash($count === 0 ? 'danger' : 'warning', lang('Kpcrudy.bulkPartial', [$count, $failed]), $details);
+
+        return redirect()->to($this->backUrl());
+    }
+
+    /**
+     * Els identificadors d'una acció en bloc en l'ordre en què s'han de fer: en un arbre
+     * (tree()), els més profunds primer per esborrar i eliminar, i els més superficials
+     * primer per restaurar, perquè pares i fills triats alhora no s'encallin.
+     *
+     * @param list<string> $ids
+     *
+     * @return list<string>
+     */
+    protected function bulkOrder(array $ids, bool $parentsFirst): array
+    {
+        if ($this->tree === null || count($ids) < 2) {
+            return $ids;
+        }
+
+        $parent = (string) $this->tree['parent'];
+        $up     = [];
+
+        foreach ($this->db->table($this->table)->select($this->primaryKey . ', ' . $parent)->get()->getResultArray() as $row) {
+            $up[(string) $row[$this->primaryKey]] = $row[$parent] === null ? '' : (string) $row[$parent];
+        }
+
+        $depth = static function (string $id) use ($up): int {
+            $seen = [];
+
+            for ($level = 0; ($up[$id] ?? '') !== '' && ! isset($seen[$id]); $level++) {
+                $seen[$id] = true;
+                $id        = $up[$id];
+            }
+
+            return $level;
+        };
+
+        $position = array_flip($ids);
+        usort($ids, static function (string $a, string $b) use ($depth, $parentsFirst, $position): int {
+            $compare = $parentsFirst ? $depth($a) <=> $depth($b) : $depth($b) <=> $depth($a);
+
+            return $compare !== 0 ? $compare : $position[$a] <=> $position[$b];
+        });
+
+        return $ids;
+    }
+
+    /**
+     * El nom d'un registre a les línies de resultat (recordLabel()); amb els
+     * identificadors emmascarats, mai l'id real.
+     *
+     * @param array<string, mixed> $record
+     */
+    protected function labelOfRecord(array $record, string $id): string
+    {
+        $label = '';
+
+        if ($this->recordLabel instanceof Closure) {
+            $label = $record === [] ? '' : (string) ($this->recordLabel)($record);
+        } else {
+            $columns = $this->recordLabel !== null ? [$this->recordLabel] : array_filter([$this->tree['label'] ?? null, 'title', 'name', 'label']);
+
+            foreach ($columns as $column) {
+                if (isset($record[$column]) && is_scalar($record[$column]) && trim((string) $record[$column]) !== '') {
+                    $label = trim((string) $record[$column]);
+
+                    break;
+                }
+            }
+        }
+
+        return $label !== '' ? $label : '#' . ($this->maskIds ? $this->encodeId($id) : $id);
     }
 
     /**
@@ -3613,8 +3810,10 @@ class Crud
             return is_string($hook) ? $hook : lang('Kpcrudy.cancelled');
         }
 
+        // Una transacció per registre, amb el hook afterDelete a dins: si falla, el
+        // registre es queda com estava. Els fitxers s'esborren després de confirmar-la.
         try {
-            $this->transaction(function () use ($id, $hard): void {
+            $this->transaction(function () use ($id, $record, $hard): void {
                 if ($hard) {
                     foreach ($this->relationsNN as $relation) {
                         $this->db->table($relation['junction'])->where($relation['thisKey'], $id)->delete();
@@ -3628,6 +3827,8 @@ class Crud
                 if ($this->model->delete($id, $hard) === false) {
                     throw new RuntimeException(lang('Kpcrudy.saveError'));
                 }
+
+                $this->callHook('afterDelete', $id, $record, $hard);
             });
         } catch (Throwable $e) {
             return $this->errorMessage($e);
@@ -3641,8 +3842,6 @@ class Crud
             }
         }
 
-        $this->callHook('afterDelete', $id, $record, $hard);
-
         return true;
     }
 
@@ -3652,14 +3851,16 @@ class Crud
     protected function restoreRecord(string $id, array $record): string|true
     {
         try {
-            $this->db->table($this->table)
-                ->where($this->primaryKey, $id)
-                ->update([$this->deletedField => null]);
+            $this->transaction(function () use ($id, $record): void {
+                $this->db->table($this->table)
+                    ->where($this->primaryKey, $id)
+                    ->update([$this->deletedField => null]);
+
+                $this->callHook('afterRestore', $id, $record);
+            });
         } catch (Throwable $e) {
             return $this->errorMessage($e);
         }
-
-        $this->callHook('afterRestore', $id, $record);
 
         return true;
     }
@@ -3721,9 +3922,10 @@ class Crud
     {
         log_message('error', 'Kpcrudy: ' . $e->getMessage());
 
-        return ENVIRONMENT === 'production'
-            ? lang('Kpcrudy.saveError')
-            : lang('Kpcrudy.saveError') . ' ' . $e->getMessage();
+        // Config\Kpcrudy::$errorDetails: null = el text de l'excepció només fora de producció
+        $details = $this->config->errorDetails ?? ENVIRONMENT !== 'production';
+
+        return $details ? lang('Kpcrudy.saveError') . ' ' . $e->getMessage() : lang('Kpcrudy.saveError');
     }
 
     // ------------------------------------------------------------------
@@ -4533,7 +4735,7 @@ class Crud
                     'type'       => strtolower((string) ($field->type ?? '')),
                     'max_length' => isset($field->max_length) ? (int) $field->max_length : null,
                     'nullable'   => (bool) ($field->nullable ?? true),
-                    'default'    => $field->default ?? null,
+                    'default'    => static::schemaDefault($field->default ?? null),
                 ];
             }
 
@@ -6181,19 +6383,34 @@ class Crud
 
     /**
      * Missatge per a la pàgina següent: al bloc d'avisos del CRUD o, si el tipus
-     * és a Config\Kpcrudy::$flashKeys, a la clau de sessió del projecte.
+     * és a Config\Kpcrudy::$flashKeys, a la clau de sessió del projecte. $details:
+     * línies de detall (p. ex. els registres d'una acció en bloc que no s'han fet),
+     * a la clau 'details' de flashKeys o, si no n'hi ha, sota el missatge del CRUD.
+     *
+     * @param list<string> $details
      */
-    protected function flash(string $type, string $text): void
+    protected function flash(string $type, string $text, array $details = []): void
     {
         $key = $this->config->flashKeys[$type] ?? null;
 
         if (is_string($key) && $key !== '') {
             session()->setFlashdata($key, $text);
 
-            return;
+            // Les línies de detall, a la clau 'details' de flashKeys si n'hi ha
+            $detailsKey = $this->config->flashKeys['details'] ?? null;
+
+            if ($details !== [] && is_string($detailsKey) && $detailsKey !== '') {
+                session()->setFlashdata($detailsKey, $details);
+
+                return;
+            }
+
+            if ($details === []) {
+                return;
+            }
         }
 
-        session()->setFlashdata($this->stateKey() . '_flash', ['type' => $type, 'text' => $text]);
+        session()->setFlashdata($this->stateKey() . '_flash', ['type' => $type, 'text' => is_string($key) && $key !== '' ? '' : $text, 'details' => $details]);
     }
 
     // ------------------------------------------------------------------
