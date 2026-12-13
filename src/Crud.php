@@ -1979,8 +1979,12 @@ class Crud
             }
         }
 
-        // La marca 'kpcrudy' permet trobar aquestes rutes a checkRoutes() i hi desa les URL que no ofereix
-        $options['kpcrudy'] = ['without' => $without];
+        // La marca 'kpcrudy' permet trobar aquestes rutes a checkRoutes(); 'kpcrudyWithout', les URL que no ofereix
+        $options['kpcrudy'] = true;
+
+        if ($without !== []) {
+            $options['kpcrudyWithout'] = $without;
+        }
 
         $routes->match(['GET', 'POST'], $path, $handler, $options);
 
@@ -1995,9 +1999,9 @@ class Crud
      *
      * @return list<string>
      */
-    protected static function offeredSamples(array $samples, mixed $marker): array
+    protected static function offeredSamples(array $samples, mixed $without): array
     {
-        $without = is_array($marker) ? (array) ($marker['without'] ?? []) : [];
+        $without = is_array($without) ? array_map('strval', $without) : [];
 
         if (in_array('trash', $without, true)) {
             $without = [...$without, 'emptytrash', 'restore', 'purge'];
@@ -2042,7 +2046,7 @@ class Crud
 
                 $base     = substr($key, 0, -5);
                 $position = array_search($key, $keys, true);
-                $samples  = static::offeredSamples($all, $collection->getRoutesOptions($key, $verb)['kpcrudy']);
+                $samples  = static::offeredSamples($all, $collection->getRoutesOptions($key, $verb)['kpcrudyWithout'] ?? []);
 
                 foreach ($keys as $index => $other) {
                     if (in_array($other, $own, true)) {
