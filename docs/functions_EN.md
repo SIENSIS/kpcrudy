@@ -28,7 +28,7 @@ For complete recipes for common cases, see [howto_EN.md](howto_EN.md).
 - [Display callbacks](#display-callbacks): `callbackColumn`, `callbackField`, `callbackExport`
 - [Hooks](#hooks): `beforeInsert`, `afterInsert`, `beforeUpdate`, `afterUpdate`, `beforeDelete`, `afterDelete`, `afterRestore`, `afterWrite`
 - [Upload handlers](#upload-handlers): `UploadHandler`, `UploadRejectedException`, field option `handler`
-- [Actions](#actions): `addAction`, `addHeaderAction`, `addBulkAction`
+- [Actions](#actions): `addAction`, `addHeaderAction`, `addBulkAction`, `recordLabel`
 - [Custom operations](#custom-operations): `addOperation`, `backToList`, `page`
 - [CSV import](#csv-import): `enableImport`, `callbackImport`
 - [Permissions](#permissions): `setPermission`, `unsetAdd`, `unsetEdit`, `unsetDelete`, `unsetShow`, `unsetExport`, `unsetTrash`, `unsetPurge`, `unsetSearch`, `unsetFilters`, `unsetBulk`, `readOnly`, `setResource`, `getResource`, `setPermissionResolver`, `isAllowed`, `permissionCatalogue`, `impliedPermissions`, `PermissionResolver`, only own records
@@ -100,7 +100,14 @@ Crud::routes($routes, 'admin/clients', 'Admin::clients', ['as' => 'admin-clients
 
 The name (`as`) is given **only to the base route** (`admin/clients`); the `admin/clients/(:any)` route has no name. CodeIgniter does not register a second route with a name that already exists, so if both had it, the operation URLs (`add`, `edit/5`...) would be left without a route. `route_to('admin-clients')` and `url_to('admin-clients')` give the CRUD's base URL; for an operation, add it to the end (`url_to('admin-clients') . '/add'`) or use [`url()`](#getbaseurl-string--urlstring-operation-string-id--null-string) from the CRUD.
 
-The routes it registers carry the option `'kpcrudy' => true`, which lets [`Crud::checkRoutes()`](#crudcheckroutes-void-static) find them. In development, `render()` checks that no other route conflicts with the CRUD's: a route with the same prefix defined **after** `Crud::routes()` would never run (`prefix/(:any)` captures it first), and one defined **before** that captures CRUD URLs (`prefix/add`, `prefix/edit/1`...) would stop them from working. Your own pages (e.g. a public link with a [masked id](#masked-ids)) must use a different prefix.
+The routes it registers carry the option `'kpcrudy'` (with the operations of `without`, below), which lets [`Crud::checkRoutes()`](#crudcheckroutes-void-static) find them. In development, `render()` checks that no other route conflicts with the CRUD's: a route with the same prefix defined **after** `Crud::routes()` would never run (`prefix/(:any)` captures it first), and one defined **before** that captures CRUD URLs (`prefix/add`, `prefix/edit/1`...) would stop them from working. Your own pages (e.g. a public link with a [masked id](#masked-ids)) must use a different prefix.
+
+*Since 1.5.* The option `without` lists the built-in URLs this CRUD does **not** offer, so that `checkRoutes()` does not report your own route that uses one of them, e.g. an import screen of your own at `prefix/import` when the CRUD does not call `enableImport()`. Values: `add`, `export`, `import`, `bulk`, `trash` (also `emptytrash`, `restore` and `purge`), `edit`, `show`, `delete`; anything else throws a `RuntimeException`. It is not passed on to CodeIgniter.
+
+```php
+$routes->get('admin/clients/import', 'ClientImport::index');
+Crud::routes($routes, 'admin/clients', 'Admin::clients', ['without' => ['import']]);
+```
 
 These routes are **strict**: after the CRUD base only `operation` (`add`, `trash`, `export`...) or `operation/id` (`edit/5`, `show/Xk3f9QaLm2PwE7`) is accepted; anything else (`admin/clients/foo`, `admin/clients/edit/5/extra`) is a 404. This way each page has a single URL, which [signed URLs](#signed-urls) also rely on. With hand-written routes (without `Crud::routes()`), the operation is deduced from the last segments of the URL.
 
@@ -867,6 +874,8 @@ $crud->beforeDelete(function (string $id, array $row, bool $purge) {
 
 `fn (string $id, array $row, bool $purge): void`
 
+*Since 1.5* it runs inside the record's transaction (with the delete itself and `afterWrite`): an exception thrown here rolls the record back, the user sees the error message, and a bulk delete lists the record as not done. Uploaded files are removed only after the transaction is committed.
+
 ```php
 $crud->afterDelete(function (string $id, array $row, bool $purge) {
     if ($purge) {
@@ -877,7 +886,7 @@ $crud->afterDelete(function (string $id, array $row, bool $purge) {
 
 ### `afterRestore(Closure $callback): static`
 
-`fn (string $id, array $row): void`. Runs when a record is restored from the trash.
+`fn (string $id, array $row): void`. Runs when a record is restored from the trash, inside the record's transaction (*since 1.5*, as `afterDelete()`).
 
 ```php
 $crud->afterRestore(fn (string $id) => log_message('info', "Client {$id} restored"));
@@ -1036,6 +1045,16 @@ $crud->addBulkAction('labels', 'PDF labels', function (array $ids) {
 ```
 
 Without `permission`, a custom bulk action is available to any user who can use bulk actions (`bulk`), and it does not check permissions record by record: if needed, do it inside the callback.
+
+**Results of the built-in bulk actions** (*since 1.5*): delete, restore and purge are done record by record, each in its own transaction (a hook that fails leaves that record as it was), and in a [tree](#treestring-parentfield-array-options---static) the deepest records go first (restore: the shallowest first), so parents and children chosen together do not stand in each other's way. When every record is done the message is "Action applied to N records."; otherwise a warning (none done: an error) "Done for N records; M could not be done." with one line per record not done, its name and why: not found, not allowed, the string of `beforeDelete`, or the error message. Selected records outside the CRUD's scope are only counted, never named. At most 50 lines (then "… and N more"). The lines are shown under the message in the CRUD's alert block, or go to the flashdata key `details` of [`$flashKeys`](#global-configuration) (a `list<string>`).
+
+### `recordLabel(Closure|string $label): static`
+
+*Since 1.5.* How a record is named in those lines: a column (`'title'`) or `fn (array $row): string`. Default: the `label` column of [`tree()`](#treestring-parentfield-array-options---static), else `title`, `name` or `label` when the record has one, else `#id` (the masked id with [masked ids](#masked-ids)).
+
+```php
+$crud->recordLabel(fn (array $row): string => $row['code'] . ' · ' . $row['name']);
+```
 
 ```php
 // Only the records the user can edit reach the callback
@@ -1628,7 +1647,7 @@ $crud->columns(['name', 'email', 'city_id', 'created_at'])
 
 ### `rowActionsMenu(bool|int $when = true): static`
 
-*Since 1.1.* Shows the actions of each row in a "⋯" menu instead of a row of buttons: `true` = always, a number = only when the row has more actions than that, `false` = never (default). The menu is an HTML `<details>` element: it needs no JavaScript and works with every theme (kpcrudy's script closes it when clicking outside). The detail view keeps the buttons.
+*Since 1.1.* Shows the actions of each row in a "⋯" menu instead of a row of buttons: `true` = always, a number = only when the row has more actions than that, `false` = never (default). The menu is an HTML `<details>` element: it needs no JavaScript and works with every theme (kpcrudy's script closes it when clicking outside or with Escape). *Since 1.5* the open list is placed with `position: fixed` next to its button (below it, or above it when it does not fit), so the list's `.table-responsive` box no longer clips it nor scrolls; it follows scrolling and resizing. The detail view keeps the buttons.
 
 ```php
 $crud->rowActionsMenu(3);   // show, edit and delete as buttons; with custom operations, a menu
@@ -2316,7 +2335,8 @@ class Kpcrudy extends \Kpcrudy\Config\Kpcrudy
 | `string\|false $layout` | `'default'` | Default layout (see [`setLayout`](#setlayoutstringfalse-layout-string-section--null-static)) |
 | `?string $layoutSection` | `null` | With a project layout that uses sections, the section where the CRUD goes (e.g. `'content'`). Then `$layout` is the view that is extended. `null` = the layout receives `$kpcrudy` |
 | `bool $showTitle` | `true` | Whether the CRUD shows its title (`<h1>`). Set it to `false` if the layout already shows the page title (it receives `$title`, or use `getTitle()`) |
-| `array $flashKeys` | `[]` | The CRUD's messages (saved, deleted, error...) in the project's session keys instead of the CRUD's own alert block: `[type => flashdata key]`. Types: `success`, `danger`, `warning`, `info`. E.g. `['success' => 'message', 'danger' => 'error']`. The types not listed are still shown inside the CRUD |
+| `array $flashKeys` | `[]` | The CRUD's messages (saved, deleted, error...) in the project's session keys instead of the CRUD's own alert block: `[type => flashdata key]`. Types: `success`, `danger`, `warning`, `info`. E.g. `['success' => 'message', 'danger' => 'error']`. The types not listed are still shown inside the CRUD. *Since 1.5*, the key `details` receives the per-record lines of a bulk action not fully done (`list<string>`); without it they are shown inside the CRUD |
+| `?bool $errorDetails` | `null` | *Since 1.5.* Whether the error message of a failed save or delete includes the exception's text (always written to the error log): `null` = only outside production, `false` = never (no internal details on screen), `true` = always |
 | `int $perPage` | `25` | Records per page |
 | `array $perPageOptions` | `[10, 25, 50, 100]` | Options of the "Per page" selector |
 | `string $dateFormat` | `'d/m/Y'` | Date format in the list, the detail view and the CSV |

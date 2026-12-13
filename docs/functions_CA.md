@@ -28,7 +28,7 @@ Per a receptes completes de casos habituals, vegeu [howto_CA.md](howto_CA.md).
 - [Callbacks de presentació](#callbacks-de-presentació): `callbackColumn`, `callbackField`, `callbackExport`
 - [Hooks](#hooks): `beforeInsert`, `afterInsert`, `beforeUpdate`, `afterUpdate`, `beforeDelete`, `afterDelete`, `afterRestore`, `afterWrite`
 - [Gestors de fitxers](#gestors-de-fitxers): `UploadHandler`, `UploadRejectedException`, opció `handler` del camp
-- [Accions](#accions): `addAction`, `addHeaderAction`, `addBulkAction`
+- [Accions](#accions): `addAction`, `addHeaderAction`, `addBulkAction`, `recordLabel`
 - [Operacions pròpies](#operacions-pròpies): `addOperation`, `backToList`, `page`
 - [Importació CSV](#importació-csv): `enableImport`, `callbackImport`
 - [Permisos](#permisos): `setPermission`, `unsetAdd`, `unsetEdit`, `unsetDelete`, `unsetShow`, `unsetExport`, `unsetTrash`, `unsetPurge`, `unsetSearch`, `unsetFilters`, `unsetBulk`, `readOnly`, `setResource`, `getResource`, `setPermissionResolver`, `isAllowed`, `permissionCatalogue`, `impliedPermissions`, `PermissionResolver`, només els registres propis
@@ -100,7 +100,14 @@ Crud::routes($routes, 'admin/clients', 'Admin::clients', ['as' => 'admin-clients
 
 El nom (`as`) el porta **només la ruta base** (`admin/clients`); la ruta `admin/clients/(:any)` no en té. CodeIgniter no registra una segona ruta amb un nom que ja existeix, de manera que, si el portessin totes dues, les URL de les operacions (`add`, `edit/5`...) quedarien sense ruta. `route_to('admin-clients')` i `url_to('admin-clients')` donen la URL base del CRUD; per a una operació, afegeix-la al final (`url_to('admin-clients') . '/add'`) o fes servir [`url()`](#getbaseurl-string--urlstring-operation-string-id--null-string) del CRUD.
 
-Les rutes que registra porten l'opció `'kpcrudy' => true`, que permet a [`Crud::checkRoutes()`](#crudcheckroutes-void-estàtica) trobar-les. En desenvolupament, `render()` comprova que cap altra ruta no xoqui amb les del CRUD: una ruta amb el mateix prefix definida **després** de `Crud::routes()` no s'executaria mai (`prefix/(:any)` la captura abans), i una de definida **abans** que capturi URL del CRUD (`prefix/add`, `prefix/edit/1`...) les deixaria sense funcionar. Les pàgines pròpies (p. ex. un enllaç públic amb l'[id emmascarat](#identificadors-emmascarats)) han d'anar amb un altre prefix.
+Les rutes que registra porten l'opció `'kpcrudy'` (amb les operacions de `without`, a sota), que permet a [`Crud::checkRoutes()`](#crudcheckroutes-void-estàtica) trobar-les. En desenvolupament, `render()` comprova que cap altra ruta no xoqui amb les del CRUD: una ruta amb el mateix prefix definida **després** de `Crud::routes()` no s'executaria mai (`prefix/(:any)` la captura abans), i una de definida **abans** que capturi URL del CRUD (`prefix/add`, `prefix/edit/1`...) les deixaria sense funcionar. Les pàgines pròpies (p. ex. un enllaç públic amb l'[id emmascarat](#identificadors-emmascarats)) han d'anar amb un altre prefix.
+
+*Des de la 1.5.* L'opció `without` indica les URL pròpies que aquest CRUD **no** ofereix, perquè `checkRoutes()` no avisi d'una ruta del projecte que en fa servir alguna, p. ex. una pantalla d'importació pròpia a `prefix/import` quan el CRUD no crida `enableImport()`. Valors: `add`, `export`, `import`, `bulk`, `trash` (també `emptytrash`, `restore` i `purge`), `edit`, `show`, `delete`; qualsevol altre llança una `RuntimeException`. No es passa a CodeIgniter.
+
+```php
+$routes->get('admin/clients/import', 'ClientImport::index');
+Crud::routes($routes, 'admin/clients', 'Admin::clients', ['without' => ['import']]);
+```
 
 Aquestes rutes són **estrictes**: després de la base del CRUD només s'accepta `operació` (`add`, `trash`, `export`...) o `operació/id` (`edit/5`, `show/Xk3f9QaLm2PwE7`); qualsevol altra cosa (`admin/clients/foo`, `admin/clients/edit/5/extra`) és un 404. Així cada pàgina té una sola URL, cosa que també fan servir les [URL signades](#url-signades). Amb rutes definides a mà (sense `Crud::routes()`), l'operació es dedueix dels darrers segments de la URL.
 
@@ -867,6 +874,8 @@ $crud->beforeDelete(function (string $id, array $row, bool $purge) {
 
 `fn (string $id, array $row, bool $purge): void`
 
+*Des de la 1.5* s'executa dins la transacció del registre (amb l'esborrat i `afterWrite`): una excepció llançada aquí desfà el registre, l'usuari veu el missatge d'error i un esborrat en bloc el mostra com a no fet. Els fitxers pujats s'esborren només després de confirmar la transacció.
+
 ```php
 $crud->afterDelete(function (string $id, array $row, bool $purge) {
     if ($purge) {
@@ -877,7 +886,7 @@ $crud->afterDelete(function (string $id, array $row, bool $purge) {
 
 ### `afterRestore(Closure $callback): static`
 
-`fn (string $id, array $row): void`. S'executa en restaurar un registre de la paperera.
+`fn (string $id, array $row): void`. S'executa en restaurar un registre de la paperera, dins la transacció del registre (*des de la 1.5*, com `afterDelete()`).
 
 ```php
 $crud->afterRestore(fn (string $id) => log_message('info', "Client {$id} restaurat"));
@@ -1036,6 +1045,16 @@ $crud->addBulkAction('labels', 'Etiquetes en PDF', function (array $ids) {
 ```
 
 Sense `permission`, una acció massiva pròpia està disponible per a qualsevol usuari que pugui fer accions massives (`bulk`), i no comprova els permisos registre a registre: si cal, fes-ho dins el callback.
+
+**Resultats de les accions massives pròpies del CRUD** (*des de la 1.5*): esborrar, restaurar i eliminar es fan registre a registre, cadascun en la seva transacció (un hook que falla deixa aquell registre com estava), i en un [arbre](#treestring-parentfield-array-options---static) primer van els registres més profunds (restaurar: els més superficials), perquè pares i fills triats alhora no s'encallin. Si es fan tots, el missatge és "Acció aplicada a N registres."; si no, un avís (si no se n'ha fet cap, un error) "Fet en N registres; M no s'han pogut fer." amb una línia per registre no fet, el seu nom i el motiu: no trobat, sense permís, el text de `beforeDelete` o el missatge d'error. Els registres seleccionats que queden fora de l'abast del CRUD només es compten, mai s'anomenen. Com a molt 50 línies (després, "… i N més"). Les línies surten sota el missatge, al bloc d'avisos del CRUD, o van a la clau de flashdata `details` de [`$flashKeys`](#configuració-global) (una `list<string>`).
+
+### `recordLabel(Closure|string $label): static`
+
+*Des de la 1.5.* Com s'anomena un registre en aquestes línies: una columna (`'title'`) o `fn (array $row): string`. Per defecte, la columna `label` de [`tree()`](#treestring-parentfield-array-options---static), o bé `title`, `name` o `label` si el registre en té, o bé `#id` (el codi emmascarat amb els [identificadors emmascarats](#identificadors-emmascarats)).
+
+```php
+$crud->recordLabel(fn (array $row): string => $row['code'] . ' · ' . $row['name']);
+```
 
 ```php
 // Al callback només hi arriben els registres que l'usuari pot editar
@@ -1628,7 +1647,7 @@ $crud->columns(['name', 'email', 'city_id', 'created_at'])
 
 ### `rowActionsMenu(bool|int $when = true): static`
 
-*Des de la 1.1.* Mostra les accions de cada fila en un menú "⋯" en lloc d'una filera de botons: `true` = sempre, un número = només quan la fila té més accions que aquest número, `false` = mai (per defecte). El menú és un element HTML `<details>`: no necessita JavaScript i funciona amb tots els temes (el script de kpcrudy el tanca en fer clic fora). La fitxa continua mostrant els botons.
+*Des de la 1.1.* Mostra les accions de cada fila en un menú "⋯" en lloc d'una filera de botons: `true` = sempre, un número = només quan la fila té més accions que aquest número, `false` = mai (per defecte). El menú és un element HTML `<details>`: no necessita JavaScript i funciona amb tots els temes (el script de kpcrudy el tanca en fer clic fora o amb Escape). *Des de la 1.5* la llista oberta es col·loca amb `position: fixed` al costat del botó (a sota, o a sobre si no hi cap), de manera que el `.table-responsive` de la llista ja no la retalla ni s'hi desplaça; segueix el desplaçament i la mida de la finestra. La fitxa continua mostrant els botons.
 
 ```php
 $crud->rowActionsMenu(3);   // veure, editar i esborrar com a botons; amb operacions pròpies, un menú
@@ -2316,7 +2335,8 @@ class Kpcrudy extends \Kpcrudy\Config\Kpcrudy
 | `string\|false $layout` | `'default'` | Layout per defecte (vegeu [`setLayout`](#setlayoutstringfalse-layout-string-section--null-static)) |
 | `?string $layoutSection` | `null` | Amb un layout del projecte que fa servir seccions, la secció on va el CRUD (p. ex. `'content'`). Aleshores `$layout` és la vista que s'estén. `null` = el layout rep `$kpcrudy` |
 | `bool $showTitle` | `true` | Si el CRUD mostra el seu títol (`<h1>`). Posa-ho a `false` si el layout ja mostra el títol de la pàgina (el rep a `$title`, o amb `getTitle()`) |
-| `array $flashKeys` | `[]` | Missatges del CRUD (desat, esborrat, error...) a les claus de sessió del projecte en lloc del bloc d'avisos propi: `[tipus => clau de flashdata]`. Tipus: `success`, `danger`, `warning`, `info`. P. ex. `['success' => 'message', 'danger' => 'error']`. Els tipus que no hi siguin es continuen mostrant dins el CRUD |
+| `array $flashKeys` | `[]` | Missatges del CRUD (desat, esborrat, error...) a les claus de sessió del projecte en lloc del bloc d'avisos propi: `[tipus => clau de flashdata]`. Tipus: `success`, `danger`, `warning`, `info`. P. ex. `['success' => 'message', 'danger' => 'error']`. Els tipus que no hi siguin es continuen mostrant dins el CRUD. *Des de la 1.5*, la clau `details` rep les línies per registre d'una acció massiva que no s'ha fet sencera (`list<string>`); sense aquesta clau, surten dins el CRUD |
+| `?bool $errorDetails` | `null` | *Des de la 1.5.* Si el missatge d'error d'un desat o esborrat que falla porta el text de l'excepció (que sempre va al registre d'errors): `null` = només fora de producció, `false` = mai (cap detall intern a la pantalla), `true` = sempre |
 | `int $perPage` | `25` | Registres per pàgina |
 | `array $perPageOptions` | `[10, 25, 50, 100]` | Opcions del selector "Per pàgina" |
 | `string $dateFormat` | `'d/m/Y'` | Format de les dates al llistat, la fitxa i el CSV |

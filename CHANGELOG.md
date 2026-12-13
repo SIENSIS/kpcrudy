@@ -7,6 +7,40 @@ Documentation is in English and Catalan: [README_EN.md](README_EN.md) · [README
 
 ### Added
 
+- **Per-record results of the built-in bulk actions** (delete, restore, purge): each record not done is listed with its
+  name and why (not found, not allowed, the string of `beforeDelete`, the error message); records outside the CRUD's
+  scope are only counted; at most 50 lines. Message "Done for N records; M could not be done." (warning, or an error
+  when none was done). The lines are shown under the CRUD's message, or go to the new `details` key of `$flashKeys`.
+  In a `tree()`, children are deleted before their parents and parents restored before their children.
+- **`recordLabel(Closure|string)`**: how a record is named in those lines (default: the `label` of `tree()`, `title`,
+  `name` or `label`, else `#id`, masked with `maskIds()`).
+- **Option `without` of `Crud::routes()`**: the built-in URLs a CRUD does not offer (`import`, `trash`...), so that
+  `checkRoutes()` does not report a project's own route that uses one (e.g. `prefix/import` without `enableImport()`);
+  unknown values throw. The `routeCaptures` message suggests it.
+- **`Config\Kpcrudy::$errorDetails`** (`?bool`, default `null`): whether error messages show the exception's text
+  (`null` = outside production only, `false` = never, `true` = always). It is always logged.
+- New texts `bulkPartial`, `bulkItem`, `bulkOutOfScope`, `bulkMore`, `exceptions.unknownRouteOperation` in every
+  language.
+
+### Changed
+
+- **A transaction per record** for delete, purge and restore, with `afterDelete` / `afterRestore` (and `afterWrite`)
+  inside it: a hook that throws rolls the record back and the operation is reported as not done. Uploaded files are
+  removed after the transaction is committed.
+- **Row action menus** (`rowActionsMenu()`): the open list is placed with `position: fixed` next to its button (below,
+  or above when it does not fit) so the list's `.table-responsive` box no longer clips it or scrolls; it follows
+  scrolling and resizing, and Escape closes it (focus back on the button).
+
+### Fixed
+
+- **Column defaults read from the schema**: SQLite gives the SQL literal (`''`, `'text'`, `NULL`) and PostgreSQL adds
+  the type (`'text'::character varying`); the quotes and the type are removed, so an add form no longer starts with
+  `''` in a `VARCHAR … DEFAULT ''` field.
+
+## [1.4.0] - 2026-11-12
+
+### Added
+
 - **AJAX search for `setRelationNN()`**: options `ajax`, `minChars` and `limit` (as `setRelation()`): a search box with
   the chosen values as removable tags instead of a multiple select with every record; suggestions from the built-in
   `lookup` operation with the relation's `where` and `order`, leaving out the chosen values (`exclude[]`). Saved ids are
