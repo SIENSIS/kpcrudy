@@ -182,6 +182,24 @@ final class CrudExtensionsTest extends CIUnitTestCase
         $this->assertStringNotContainsString('Beta', $html);
     }
 
+    public function testBothFieldsOfARangeFilterHaveAnAccessibleName(): void
+    {
+        foreach (['bootstrap5', 'tailwind', 'w3css'] as $theme) {
+            $html = $this->crud()->setTheme($theme)->columns(['name'])->filters(['position'])->displayAs('position', 'Place "A"')->render();
+
+            $dom  = new \DOMDocument();
+            @$dom->loadHTML('<?xml encoding="utf-8"?>' . $html);
+            $names = [];
+
+            foreach ($dom->getElementsByTagName('input') as $input) {
+                $names[$input->getAttribute('name')] = $input->getAttribute('aria-label');
+            }
+
+            $this->assertSame('Place "A": ' . lang('Kpcrudy.from'), $names['f[position][from]'] ?? null, $theme);
+            $this->assertSame('Place "A": ' . lang('Kpcrudy.to'), $names['f[position][to]'] ?? null, $theme);
+        }
+    }
+
     public function testFilterKeysAreValidated(): void
     {
         $this->expectException(\RuntimeException::class);

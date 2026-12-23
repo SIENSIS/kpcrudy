@@ -39,9 +39,9 @@ $input = 'block w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 t
                     <?php elseif ($filter['kind'] === 'range'): ?>
                         <div class="flex gap-2">
                             <input type="<?= esc($filter['input'], 'attr') ?>" class="<?= $input ?>" id="<?= esc($id, 'attr') ?>" step="any"
-                                   name="f[<?= esc($filter['name'], 'attr') ?>][from]" value="<?= esc($filter['value']['from'], 'attr') ?>" placeholder="<?= esc(lang('Kpcrudy.from'), 'attr') ?>" title="<?= esc(lang('Kpcrudy.from'), 'attr') ?>">
+                                   name="f[<?= esc($filter['name'], 'attr') ?>][from]" aria-label="<?= esc($filter['label'] . ': ' . lang('Kpcrudy.from'), 'attr') ?>" value="<?= esc($filter['value']['from'], 'attr') ?>" placeholder="<?= esc(lang('Kpcrudy.from'), 'attr') ?>" title="<?= esc(lang('Kpcrudy.from'), 'attr') ?>">
                             <input type="<?= esc($filter['input'], 'attr') ?>" class="<?= $input ?>" step="any"
-                                   name="f[<?= esc($filter['name'], 'attr') ?>][to]" value="<?= esc($filter['value']['to'], 'attr') ?>" placeholder="<?= esc(lang('Kpcrudy.to'), 'attr') ?>" title="<?= esc(lang('Kpcrudy.to'), 'attr') ?>">
+                                   name="f[<?= esc($filter['name'], 'attr') ?>][to]" aria-label="<?= esc($filter['label'] . ': ' . lang('Kpcrudy.to'), 'attr') ?>" value="<?= esc($filter['value']['to'], 'attr') ?>" placeholder="<?= esc(lang('Kpcrudy.to'), 'attr') ?>" title="<?= esc(lang('Kpcrudy.to'), 'attr') ?>">
                         </div>
 
                     <?php else: ?>

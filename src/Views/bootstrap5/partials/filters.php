@@ -34,10 +34,10 @@
                         <div class="input-group input-group-sm">
                             <span class="input-group-text"><?= esc(lang('Kpcrudy.from')) ?></span>
                             <input type="<?= esc($filter['input'], 'attr') ?>" class="form-control" id="<?= esc($id, 'attr') ?>"
-                                   name="f[<?= esc($filter['name'], 'attr') ?>][from]" value="<?= esc($filter['value']['from'], 'attr') ?>" step="any">
+                                   name="f[<?= esc($filter['name'], 'attr') ?>][from]" aria-label="<?= esc($filter['label'] . ': ' . lang('Kpcrudy.from'), 'attr') ?>" value="<?= esc($filter['value']['from'], 'attr') ?>" step="any">
                             <span class="input-group-text"><?= esc(lang('Kpcrudy.to')) ?></span>
                             <input type="<?= esc($filter['input'], 'attr') ?>" class="form-control"
-                                   name="f[<?= esc($filter['name'], 'attr') ?>][to]" value="<?= esc($filter['value']['to'], 'attr') ?>" step="any">
+                                   name="f[<?= esc($filter['name'], 'attr') ?>][to]" aria-label="<?= esc($filter['label'] . ': ' . lang('Kpcrudy.to'), 'attr') ?>" value="<?= esc($filter['value']['to'], 'attr') ?>" step="any">
                         </div>
 
                     <?php else: ?>

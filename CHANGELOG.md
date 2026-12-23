@@ -5,6 +5,13 @@ Documentation is in English and Catalan: [README_EN.md](README_EN.md) · [README
 
 ## [Unreleased]
 
+### Fixed
+
+- **Range filters**: the *from* and *to* fields have an accessible name each (`aria-label`, e.g. "Date: To") in the three
+  themes; before, the filter's label named only the first one.
+
+## [1.5.0] - 2026-12-13
+
 ### Added
 
 - **Per-record results of the built-in bulk actions** (delete, restore, purge): each record not done is listed with its
