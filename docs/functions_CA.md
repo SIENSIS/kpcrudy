@@ -1008,13 +1008,18 @@ $crud->addAction('Envia recordatori', 'clients/remind/{kp_id}', [
 ]);
 ```
 
-### `addHeaderAction(string $label, string $url, array $options = []): static`
+### `addHeaderAction(string $label, Closure|string $url, array $options = []): static`
 
-Afegeix un botó a la **capçalera** del llistat, al costat d'"Afegeix". Accepta les mateixes opcions que `addAction()`. `visible` rep `null`.
+Afegeix un botó a la **capçalera** del llistat, al costat d'"Afegeix". Accepta les mateixes opcions que `addAction()`. `visible` rep `null`. `$url` també pot ser una closure, `fn (): string`, que es calcula en mostrar el llistat (*des de la 1.6.1*).
+
+| Opció | Per defecte | Descripció |
+|---|---|---|
+| `filtered` | `false` | *Des de la 1.6.1.* `true`: la URL porta la cerca, els filtres i l'ordre actuals (`q`, `f[...]`, `sort`, `dir`), també quan canvien amb [`ajaxList()`](#ajaxlistbool-enabled--true-array-options---static). Per a un informe o una descàrrega del que s'ha filtrat. No surt a la paperera, com la resta d'accions de capçalera |
 
 ```php
 $crud->addHeaderAction('Importa CSV', 'clients/import', ['icon' => 'bi bi-upload']);
 $crud->addHeaderAction('Recalcula saldos', 'clients/recalculate', ['method' => 'post', 'confirm' => 'Pot trigar uns minuts. Continuar?']);
+$crud->addHeaderAction('Informe', 'clients/report', ['icon' => 'bi bi-file-earmark-pdf', 'filtered' => true]);
 ```
 
 ### `addBulkAction(string $key, string $label, Closure $callback, array $options = []): static`
@@ -1100,6 +1105,7 @@ Per tornar al llistat amb un error: `return $crud->backToList('danger', 'Missatg
 | `button` | `true` | `false` per no afegir-hi botó (p. ex. si s'hi arriba des d'un enllaç propi: fes servir `$crud->url('clau', $id)`) |
 | `label` | la clau, amb majúscula inicial | Text del botó |
 | `icon`, `class`, `confirm`, `target` | | Com a [`addAction()`](#accions) |
+| `filtered` | `false` | Amb `row` `false`: com a [`addHeaderAction()`](#addheaderactionstring-label-closurestring-url-array-options---static) (*des de la 1.6.1*) |
 
 La clau ha de començar amb una lletra minúscula i només pot tenir minúscules, números, `-` i `_`. No pot ser `list` ni una operació del CRUD ([`ID_OPERATIONS` i `OPERATIONS`](#crudid_operations--crudoperations)): una clau no vàlida llança una excepció.
 
@@ -1680,6 +1686,8 @@ $crud->ajaxList(true, ['live' => true, 'minChars' => 3, 'delay' => 600]);
 - **Què s'estalvia:** el layout, el CSS i el JavaScript, les opcions dels filtres i el recompte de la paperera. La consulta dels registres és la mateixa: si el que és lent és la cerca SQL, cal optimitzar la taula o [`searchFields()`](#searchfieldsarray-fields-static).
 - **Filtres diferits:** les opcions que surten de la base de dades (relacions sense `ajax`, `addFilter()` amb una closure) es carreguen en obrir el panell. La pàgina només porta les que ja estan triades.
 - **La URL del navegador canvia:** es pot compartir, i enrere, endavant i recarregar funcionen. Les rutes, els permisos i les URL signades són els mateixos.
+- **Fora de la taula** s'actualitzen l'exportació, *Treu els filtres* i els botons de capçalera amb [`filtered`](#addheaderactionstring-label-closurestring-url-array-options---static). Qualsevol altre enllaç propi que depengui dels filtres es queda amb els que tenia la pàgina en carregar-se.
+- **Els filtres per defecte del projecte** (un valor que el teu codi afegeix a la petició quan la URL no en porta) es mostren al panell, també després de treure els filtres (*des de la 1.6.1*).
 - **Si alguna cosa falla** (error, sessió caducada) o no hi ha JavaScript, es navega com sempre.
 - **Amb `live`** no hi ha mai més d'una cerca d'aquestes en curs: si el servidor tarda, en acabar es demana l'últim text.
 - **JavaScript propi sobre les files:** la taula es substitueix, i els `<script>` que posi un `callbackColumn()` no s'hi executen. Fes servir listeners delegats o l'esdeveniment `kpcrudy:loaded`:

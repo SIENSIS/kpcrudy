@@ -5,6 +5,17 @@ Documentation is in English and Catalan: [README_EN.md](README_EN.md) · [README
 
 ## [Unreleased]
 
+### Added
+
+- **Header actions on what is filtered**: option `'filtered' => true` of `addHeaderAction()` (and of `addOperation()` with
+  `'row' => false`): the URL carries the current search, filters and sorting, and follows them with `ajaxList()`.
+- `addHeaderAction()` accepts a closure as URL, like `addAction()`, resolved when the list is shown.
+
+### Fixed
+
+- **`ajaxList()`: filters the project applies by default** (a value added to the request when the URL has none) are shown in
+  the panel after clearing the filters or going back; it said "All" while the list was filtered.
+
 ## [1.6.0] - 2026-12-25
 
 ### Added

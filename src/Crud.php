@@ -1448,11 +1448,15 @@ class Crud
     }
 
     /**
-     * Afegeix un botó a la capçalera del llistat.
+     * Afegeix un botó a la capçalera del llistat. $url també pot ser fn (): string, que es
+     * calcula en mostrar el llistat.
      *
-     * @param array<string, mixed> $options Igual que addAction()
+     * Opcions: les d'addAction() i 'filtered' (true: la URL porta la cerca, els filtres i
+     * l'ordre actuals, també quan canvien amb ajaxList()).
+     *
+     * @param array<string, mixed> $options
      */
-    public function addHeaderAction(string $label, string $url, array $options = []): static
+    public function addHeaderAction(string $label, Closure|string $url, array $options = []): static
     {
         $this->headerActions[] = $this->normalizeAction($label, $url, $options);
 
@@ -1566,6 +1570,7 @@ class Crud
             'visible'    => $options['visible'] ?? null,
             'method'     => strtolower($options['method'] ?? 'get') === 'post' ? 'post' : 'get',
             'permission' => $options['permission'] ?? null,
+            'filtered'   => (bool) ($options['filtered'] ?? false),
         ];
     }
 
@@ -2984,6 +2989,7 @@ class Crud
             'filterHidden'  => $this->hiddenPairs($this->filterHidden($trash, $state)),
             'reset'         => $this->filtersReset($trash, $state),
             'export'        => $this->can('export') ? $this->exportUrl($trash, $state) : null,
+            'actions'       => $trash ? [] : array_column($this->ownHeaderActions($state, true), 'url'),
         ];
     }
 
@@ -6379,18 +6385,7 @@ class Crud
                 $actions[] = $this->builtinAction('add', $this->url('add'), 'bi bi-plus-lg', 'btn-primary');
             }
 
-            foreach ($this->headerActions as $action) {
-                if ($action['visible'] instanceof Closure && ! ($action['visible'])(null)) {
-                    continue;
-                }
-
-                if ($action['permission'] !== null && ! $this->can($action['permission'])) {
-                    continue;
-                }
-
-                $action['url'] = $this->actionUrl($action['url'], [$this->primaryKey => '']);
-                $actions[]     = $action;
-            }
+            $actions = [...$actions, ...$this->ownHeaderActions($state)];
 
             if ($this->can('trash')) {
                 $action          = $this->builtinAction('trash', $this->url('trash'), 'bi bi-trash', 'btn-outline-secondary');
@@ -6405,6 +6400,44 @@ class Crud
 
         if (! $trash && $this->importAllowed()) {
             $actions[] = $this->builtinAction('import', $this->url('import'), 'bi bi-upload', 'btn-outline-success');
+        }
+
+        return $actions;
+    }
+
+    /**
+     * Botons de capçalera propis que pot veure l'usuari (addHeaderAction() i addOperation() amb
+     * 'row' => false), amb la URL calculada.
+     *
+     * @param array<string, mixed> $state
+     *
+     * @return list<array<string, mixed>>
+     */
+    protected function ownHeaderActions(array $state, bool $onlyFiltered = false): array
+    {
+        $actions = [];
+
+        foreach ($this->headerActions as $action) {
+            if ($onlyFiltered && ! $action['filtered']) {
+                continue;
+            }
+
+            if ($action['visible'] instanceof Closure && ! ($action['visible'])(null)) {
+                continue;
+            }
+
+            if ($action['permission'] !== null && ! $this->can($action['permission'])) {
+                continue;
+            }
+
+            $action['url'] = $this->actionUrl($action['url'], [$this->primaryKey => '']);
+
+            if ($action['filtered']) {
+                [$url, $anchor] = explode('#', $action['url'], 2) + [1 => null];
+                $action['url']  = $this->withQuery($url, $this->stateQuery($state, ['page' => null, 'per_page' => null])) . ($anchor === null ? '' : '#' . $anchor);
+            }
+
+            $actions[] = $action;
         }
 
         return $actions;

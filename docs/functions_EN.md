@@ -1008,13 +1008,18 @@ $crud->addAction('Send reminder', 'clients/remind/{kp_id}', [
 ]);
 ```
 
-### `addHeaderAction(string $label, string $url, array $options = []): static`
+### `addHeaderAction(string $label, Closure|string $url, array $options = []): static`
 
-Adds a button to the list **header**, next to "Add". It accepts the same options as `addAction()`. `visible` receives `null`.
+Adds a button to the list **header**, next to "Add". It accepts the same options as `addAction()`. `visible` receives `null`. `$url` can also be a closure, `fn (): string`, resolved when the list is shown (*since 1.6.1*).
+
+| Option | Default | Description |
+|---|---|---|
+| `filtered` | `false` | *Since 1.6.1.* `true`: the URL carries the current search, filters and sorting (`q`, `f[...]`, `sort`, `dir`), also when they change with [`ajaxList()`](#ajaxlistbool-enabled--true-array-options---static). For a report or a download of "what is filtered". Not shown in the trash, like the other header actions |
 
 ```php
 $crud->addHeaderAction('Import CSV', 'clients/import', ['icon' => 'bi bi-upload']);
 $crud->addHeaderAction('Recalculate balances', 'clients/recalculate', ['method' => 'post', 'confirm' => 'This may take a few minutes. Continue?']);
+$crud->addHeaderAction('Report', 'clients/report', ['icon' => 'bi bi-file-earmark-pdf', 'filtered' => true]);
 ```
 
 ### `addBulkAction(string $key, string $label, Closure $callback, array $options = []): static`
@@ -1100,6 +1105,7 @@ To go back to the list with an error: `return $crud->backToList('danger', 'Messa
 | `button` | `true` | `false` to add no button (e.g. if it is reached from a link of your own: use `$crud->url('key', $id)`) |
 | `label` | the key, capitalised | Button text |
 | `icon`, `class`, `confirm`, `target` | | As in [`addAction()`](#actions) |
+| `filtered` | `false` | With `row` `false`: as in [`addHeaderAction()`](#addheaderactionstring-label-closurestring-url-array-options---static) (*since 1.6.1*) |
 
 The key must start with a lowercase letter and contain only lowercase letters, numbers, `-` and `_`. It cannot be `list` or a CRUD operation ([`ID_OPERATIONS` and `OPERATIONS`](#crudid_operations--crudoperations)): an invalid key throws an exception.
 
@@ -1680,6 +1686,8 @@ $crud->ajaxList(true, ['live' => true, 'minChars' => 3, 'delay' => 600]);
 - **What it saves:** the layout, the CSS and JavaScript, the filter options and the trash count. The query of the records is the same: if the slow part is the SQL search, optimise the table or [`searchFields()`](#searchfieldsarray-fields-static).
 - **Deferred filters:** the options that come from the database (relations without `ajax`, `addFilter()` with a closure) are loaded when the panel is opened. The page only carries the ones already chosen.
 - **The browser's URL changes:** it can be shared, and back, forward and reload work. Routes, permissions and signed URLs are the same.
+- **Outside the table** the export, *Clear filters* and the header buttons with [`filtered`](#addheaderactionstring-label-closurestring-url-array-options---static) are updated. Any other link of your own that depends on the filters keeps the ones the page was loaded with.
+- **Default filters of the project** (a value your code adds to the request when the URL has none) are shown in the panel, also after clearing the filters (*since 1.6.1*).
 - **If something fails** (error, expired session) or there is no JavaScript, pages load as always.
 - **With `live`** there is never more than one of these searches in progress: if the server is slow, the last text is requested when it finishes.
 - **JavaScript of your own on the rows:** the table is replaced, and a `<script>` printed by a `callbackColumn()` does not run in it. Use delegated listeners or the `kpcrudy:loaded` event:

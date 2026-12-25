@@ -272,6 +272,30 @@ final class CrudAjaxListTest extends CIUnitTestCase
         }
     }
 
+    public function testFilteredHeaderActionsFollowTheList(): void
+    {
+        $actions = static fn (Crud $crud): Crud => $crud->ajaxList()
+            ->addHeaderAction('Report', 'items/report?kind=short#top', ['filtered' => true])
+            ->addHeaderAction('Closure', static fn (): string => '/items/closure', ['filtered' => true])
+            ->addHeaderAction('Hidden', 'items/hidden', ['filtered' => true, 'visible' => static fn (): bool => false])
+            ->addHeaderAction('Plain', 'items/plain');
+        $get   = ['q' => 'a', 'f' => ['cat_id' => '1'], 'sort' => 'name', 'dir' => 'desc', 'page' => '1', 'per_page' => '10'];
+        $query = 'q=a&sort=name&dir=desc&f%5Bcat_id%5D=1';
+
+        $html  = $actions($this->crud($get))->render();
+        $state = $this->state($actions($this->crud($get, 'results'))->render());
+
+        $this->assertStringContainsString('items/report?kind=short&' . $query . '#top', html_entity_decode($html, ENT_QUOTES | ENT_HTML5));
+        $this->assertMatchesRegularExpression('#href="[^"]*items(/|&\#x2F;)plain"#', $html);
+        $this->assertCount(2, $state['actions']);
+        $this->assertStringEndsWith('items/report?kind=short&' . $query . '#top', $state['actions'][0]);
+        $this->assertSame('/items/closure?' . $query, $state['actions'][1]);
+
+        // Without conditions the URL is as it was given; the trash has no header actions of its own
+        $this->assertSame('/items/closure', $this->state($actions($this->crud([], 'results'))->render())['actions'][1]);
+        $this->assertSame([], $this->state($actions($this->crud($get, 'results', 'items/trash'))->render())['actions']);
+    }
+
     public function testOptionsFromTheConfigAndTheCrud(): void
     {
         $config              = new KpcrudyConfig();

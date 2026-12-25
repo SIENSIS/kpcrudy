@@ -530,14 +530,50 @@
         });
     }
 
-    // Enllaços de fora de la taula (exportar, treure els filtres): es reconeixen per la URL que
-    // tenien, i així no depenen de les plantilles del tema
+    // Enllaços i botons de fora de la taula (exportar, treure els filtres, accions de capçalera amb
+    // 'filtered'): es reconeixen per la URL que tenien, i així no depenen de les plantilles del tema
     function setLinks(root, from, to) {
-        if (!from || !to) { return; }
+        if (!from || !to || from === to) { return; }
 
-        root.querySelectorAll('a[href]').forEach(function (link) {
-            if (link.getAttribute('href') === from) { link.setAttribute('href', to); }
+        ['href', 'formaction'].forEach(function (name) {
+            root.querySelectorAll('[' + name + ']').forEach(function (link) {
+                if (link.getAttribute(name) === from) { link.setAttribute(name, to); }
+            });
         });
+    }
+
+    function replacePanel(root, fragment) {
+        var form = filterForm(root);
+        var panel = filterForm(fragment);
+        if (!form || !panel) { return false; }
+
+        form.replaceWith(document.importNode(panel, true));
+        root.querySelector('[data-kp-filters]').toggleAttribute('data-kp-deferred', fragment.querySelector('[data-kp-deferred]') !== null);
+
+        return true;
+    }
+
+    // El servidor pot aplicar un filtre que la URL no porta (un valor per defecte del projecte):
+    // el panell l'ha de mostrar. Només s'omplen els camps buits; si no es pot (l'opció no hi és, o
+    // és una cerca de relació), es demana el panell sencer.
+    function showDefaults(list) {
+        var form = filterForm(list.root);
+        if (!form) { return; }
+
+        var missing = false;
+        list.state.searchHidden.forEach(function (pair) {
+            var field = pair[0].indexOf('f[') === 0 ? form.elements.namedItem(pair[0]) : null;
+            if (!field || field.value !== '') { return; }
+
+            if (field.type !== 'hidden') { field.value = pair[1]; }
+            missing = missing || field.value !== pair[1];
+        });
+        if (!missing) { return; }
+
+        var url = list.url;
+        requestPart(url, 'filters').then(function (fragment) {
+            if (list.url === url) { replacePanel(list.root, fragment); }
+        }).catch(function () { /* el llistat ja és correcte: només falta el valor al panell */ });
     }
 
     // Posició de l'enllaç de la capçalera que té el focus, per tornar-l'hi amb la taula nova
@@ -558,21 +594,16 @@
         results.innerHTML = fragment.querySelector('[data-kp-results]').innerHTML;
 
         // El panell de filtres: ve amb la resposta, es buida o ja és com l'ha deixat l'usuari
-        var form = filterForm(root);
-        var panel = filterForm(fragment);
-        if (form && panel) {
-            form.replaceWith(document.importNode(panel, true));
-            form = filterForm(root);
-            root.querySelector('[data-kp-filters]').toggleAttribute('data-kp-deferred', fragment.querySelector('[data-kp-deferred]') !== null);
-        } else if (source !== 'filters' && filterParams(url) !== filterParams(list.url)) {
-            clearFilters(form);
+        if (!replacePanel(root, fragment) && source !== 'filters' && filterParams(url) !== filterParams(list.url)) {
+            clearFilters(filterForm(root));
         }
 
         var input = searchInput(list);
         setHidden(input ? input.form : (root.querySelector('[data-kp-autosubmit]') || {}).form, after.searchHidden);
-        setHidden(form, after.filterHidden);
+        setHidden(filterForm(root), after.filterHidden);
         setLinks(root, before.export, after.export);
         setLinks(root, before.reset, after.reset);
+        after.actions.forEach(function (to, i) { setLinks(root, before.actions[i], to); });
 
         // El text que s'està escrivint no es toca
         if (input && (source === 'history' || document.activeElement !== input)) { input.value = after.q; }
@@ -590,6 +621,7 @@
 
         list.state = after;
         list.url = url;
+        showDefaults(list);
         paintSwatches();
 
         if (focused) {
