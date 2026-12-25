@@ -5,6 +5,8 @@ Documentation is in English and Catalan: [README_EN.md](README_EN.md) · [README
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-25
+
 Fixes of the security review of 2026-12-25 (ISO/IEC 27001 and ISO/IEC 5055). **Read "Changed" before updating.**
 
 ### Changed
@@ -254,6 +256,9 @@ Published on [Packagist](https://packagist.org/packages/siensis/kpcrudy) from th
 with `composer update siensis/kpcrudy`. The Composer package does not include the test application
 (`demo/`) nor the screenshots (`.gitattributes`); the documentation (`docs/`) is included.
 
+[Unreleased]: https://github.com/SIENSIS/kpcrudy/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/SIENSIS/kpcrudy/compare/v1.6.1...v1.7.0
+[1.6.1]: https://github.com/SIENSIS/kpcrudy/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/SIENSIS/kpcrudy/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/SIENSIS/kpcrudy/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/SIENSIS/kpcrudy/compare/v1.4.0...v1.5.0
