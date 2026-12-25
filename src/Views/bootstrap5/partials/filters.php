@@ -8,9 +8,10 @@
  * @var string                     $listUrl
  * @var string                     $filtersReset
  * @var int                        $filtersActive
+ * @var bool                       $filtersOpen   Obert encara que no hi hagi cap filtre actiu
  */
 ?>
-<div class="collapse<?= $filtersActive > 0 ? ' show' : '' ?>" id="kp-filters">
+<div class="collapse<?= $filtersActive > 0 || ($filtersOpen ?? false) ? ' show' : '' ?>" id="kp-filters">
     <form method="get" action="<?= esc($listUrl, 'attr') ?>" class="card card-body mb-3">
         <?= $this->hidden($filterHidden) ?>
         <div class="row g-3">

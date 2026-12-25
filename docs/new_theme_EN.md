@@ -103,6 +103,8 @@ CodeIgniter functions (`esc()`, `lang()`, `csrf_field()`, `site_url()`...) can a
 | `partials/filters.php` | Filter panel | `$filters`, `$filterHidden`, `$filtersReset`... |
 | `partials/flash.php` | Message (saved, deleted, error...) | `$flash` |
 | `partials/pagination.php` | Pagination and "Records X to Y of Z" | `$pagination` |
+| `partials/results.php` | Table, bulk actions and pagination: what changes with `ajaxList()` | `$columns`, `$rows`, `$bulkActions`, `$pagination`, `$mobileCards` |
+| `fragment.php` | Response to the requests of `ajaxList()`; no need to change it | `$ajax`, `$results`, `$panel`, `$deferred` |
 
 **All the variables** each template receives are documented in the header of the [bootstrap5](../src/Views/bootstrap5) version. The templates of the other themes receive exactly the same ones.
 
@@ -166,6 +168,16 @@ The CRUD and its JavaScript expect specific names in the forms. The design can b
 | `<form data-kp-bulk="message">` | The bulk actions form; warns if nothing is selected |
 | `<option data-confirm="..." data-url="...">` | Confirmation of the bulk action and, with `data-url`, makes it run via GET (export) |
 | `<form id="kp-post-form" method="post">` | Hidden form submitted by the POST action buttons |
+
+**Marks of `ajaxList()`** (*since 1.6*). Without the word `data-kp-ajax` in `list.php`, kpcrudy does not use AJAX with the theme. To enable it, copy these marks from the `list.php` of `bootstrap5`:
+
+| Element | What it does |
+|---|---|
+| `data-kp-ajax` on `<div class="kpcrudy">` | The state of the list (`$ajax`, as JSON); only when `$ajax` is not `null` |
+| `<div data-kp-results>` | Inside the bulk form, around `partials/results`: what is replaced. The table must be in that partial |
+| `<div data-kp-filters>` | Around `partials/filters`; with `data-kp-deferred` when `$filtersUrl` is not `null` (deferred options) |
+| `data-kp-filter-count` | The number of active filters; with `hidden` when it is 0 |
+| `data-kp-status` | Text for screen readers ("Records 1 to 25 of 300") |
 
 **POST actions** (delete, restore, actions with `'method' => 'post'`) are buttons that submit this hidden form:
 

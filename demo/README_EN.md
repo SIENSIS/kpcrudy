@@ -216,6 +216,7 @@ The demo also runs with a strict **Content-Security-Policy** (enabled in this pr
 - **Different fields for adding and editing**, with user and event read-only when editing.
 - **Default values** (`setDefault`).
 - **Hook** `beforeInsert`: prevents duplicates and checks the capacity.
+- **List without page reloads** (`ajaxList()`): the filter options are loaded when the panel is opened. The events list also searches while typing.
 - **Linkable filters**: reached from users and events with `?f[user_id]=…` or `?f[event_id]=…`. These actions use `{id}`, the real id, because filters work with the real values.
 - Custom **bulk actions**: mark as attended or absent.
 

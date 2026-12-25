@@ -9,12 +9,13 @@
  * @var string                     $listUrl
  * @var string                     $filtersReset
  * @var int                        $filtersActive
+ * @var bool                       $filtersOpen   Obert encara que no hi hagi cap filtre actiu
  */
 ?>
-<details class="kp-filters w3-margin-bottom"<?= $filtersActive > 0 ? ' open' : '' ?>>
+<details class="kp-filters w3-margin-bottom"<?= $filtersActive > 0 || ($filtersOpen ?? false) ? ' open' : '' ?>>
     <summary class="w3-button w3-white w3-border w3-round">
         <i class="bi bi-funnel"></i> <?= esc(lang('Kpcrudy.filters')) ?>
-        <?php if ($filtersActive > 0): ?><span class="w3-tag w3-round w3-small w3-blue"><?= $filtersActive ?></span><?php endif ?>
+        <span class="w3-tag w3-round w3-small w3-blue" data-kp-filter-count<?= $filtersActive > 0 ? '' : ' hidden' ?>><?= $filtersActive ?></span>
     </summary>
 
     <form method="get" action="<?= esc($listUrl, 'attr') ?>" class="w3-card w3-white w3-padding w3-margin-top">

@@ -32,7 +32,7 @@ Per a receptes completes de casos habituals, vegeu [howto_CA.md](howto_CA.md).
 - [Operacions pròpies](#operacions-pròpies): `addOperation`, `backToList`, `page`
 - [Importació CSV](#importació-csv): `enableImport`, `callbackImport`
 - [Permisos](#permisos): `setPermission`, `unsetAdd`, `unsetEdit`, `unsetDelete`, `unsetShow`, `unsetExport`, `unsetTrash`, `unsetPurge`, `unsetSearch`, `unsetFilters`, `unsetBulk`, `readOnly`, `setResource`, `getResource`, `setPermissionResolver`, `isAllowed`, `permissionCatalogue`, `impliedPermissions`, `PermissionResolver`, només els registres propis
-- [Presentació i navegació](#presentació-i-navegació): `columnPriority`, `rowActionsMenu`, `mobileCards`, `tree`, `setPerPage`, `defaultOrder`, `setBaseUrl`, `setBackUrl`, `setTheme`, `setLayout`, `setLayoutData`, `showTitle`, `getTitle`
+- [Presentació i navegació](#presentació-i-navegació): `columnPriority`, `rowActionsMenu`, `mobileCards`, `ajaxList`, `tree`, `setPerPage`, `defaultOrder`, `setBaseUrl`, `setBackUrl`, `setTheme`, `setLayout`, `setLayoutData`, `showTitle`, `getTitle`
 - [Accés des dels callbacks](#accés-des-dels-callbacks): `getModel`, `getTable`, `getPrimaryKey`, `getBaseUrl`, `url`
 - [Identificadors emmascarats](#identificadors-emmascarats): `maskIds`, `encodeId`, `decodeId`, `maskId`, `unmaskId`, `idFromUrl`, `idForUrl`, `IdMasker`, `checkRoutes`
 - [URL signades](#url-signades): `requireSignature`, `signedUrl`, `signUrl`, `checkSignature`, `hasValidSignature`
@@ -1661,6 +1661,37 @@ $crud->rowActionsMenu(3);   // veure, editar i esborrar com a botons; amb operac
 $crud->mobileCards()->columnPriority(['notes' => 2]);
 ```
 
+### `ajaxList(bool $enabled = true, array $options = []): static`
+
+*Des de la 1.6.* La cerca, els filtres, l'ordre, la paginació i els registres per pàgina del llistat i de la paperera només canvien la taula, sense tornar a generar la pàgina. Desactivat per defecte; `$ajaxList` de la [configuració global](#configuració-global) l'activa a tots els CRUD i `ajaxList(false)` el treu d'un.
+
+```php
+$crud->ajaxList();                                                  // Enter o el botó de cerca
+$crud->ajaxList(true, ['live' => true]);                            // i també mentre s'escriu
+$crud->ajaxList(true, ['live' => true, 'minChars' => 3, 'delay' => 600]);
+```
+
+| Opció | Per defecte | Descripció |
+|---|---|---|
+| `live` | `false` | Cerca mentre s'escriu. Enter i el botó continuen funcionant, també amb menys caràcters que `minChars` |
+| `minChars` | `2` | Amb `live`: caràcters que cal escriure abans de cercar (el quadre buit torna a mostrar-ho tot) |
+| `delay` | `400` | Amb `live`: mil·lisegons sense escriure abans de cercar |
+
+- **Què s'estalvia:** el layout, el CSS i el JavaScript, les opcions dels filtres i el recompte de la paperera. La consulta dels registres és la mateixa: si el que és lent és la cerca SQL, cal optimitzar la taula o [`searchFields()`](#searchfieldsarray-fields-static).
+- **Filtres diferits:** les opcions que surten de la base de dades (relacions sense `ajax`, `addFilter()` amb una closure) es carreguen en obrir el panell. La pàgina només porta les que ja estan triades.
+- **La URL del navegador canvia:** es pot compartir, i enrere, endavant i recarregar funcionen. Les rutes, els permisos i les URL signades són els mateixos.
+- **Si alguna cosa falla** (error, sessió caducada) o no hi ha JavaScript, es navega com sempre.
+- **Amb `live`** no hi ha mai més d'una cerca d'aquestes en curs: si el servidor tarda, en acabar es demana l'últim text.
+- **JavaScript propi sobre les files:** la taula es substitueix, i els `<script>` que posi un `callbackColumn()` no s'hi executen. Fes servir listeners delegats o l'esdeveniment `kpcrudy:loaded`:
+
+```js
+document.addEventListener('kpcrudy:loaded', function (e) {
+    initTooltips(e.target);   // e.target: la caixa de la taula; e.detail.url: la URL carregada
+});
+```
+
+- **Temes propis:** un tema amb el seu `list.php` d'una versió anterior continua navegant com sempre fins que hi afegeixis les marques (vegeu [Com fer un tema](new_theme_CA.md)).
+
 ### `tree(string $parentField, array $options = []): static`
 
 *Des de la 1.1.* Per a taules autoreferenciades (pàgines amb pàgina pare, categories amb subcategories): el llistat mostra cada registre sota el seu pare, amb la columna principal sagnada, mentre no hi hagi cerca, filtres ni ordenació per columna (llavors és un llistat pla). En desar, es refusa un pare que crearia un cicle (el mateix registre o un dels seus descendents). Si `$parentField` també és un [`setRelation()`](#setrelationstring-field-string-table-string-display-array-options---static) a la mateixa taula, el desplegable mostra les opcions en ordre d'arbre ("— — Fill").
@@ -2205,6 +2236,7 @@ La configuració del CRUD com un array, sense executar cap operació ni llegir l
 | `relations` | `nom => ['type' => '1-N'|'N-N', 'table', 'display', ...]` |
 | `translations` | `['table', 'fields', 'locales']` o `null` |
 | `tree` | Les opcions de `tree()` o `null` |
+| `ajaxList` | Les opcions d'`ajaxList()`, o `null` si no està actiu |
 | `actions`, `bulkActions`, `signedOperations` | Accions amb el seu permís, i les operacions que necessiten una URL signada |
 
 ### `setRequest(IncomingRequest $request): static`
@@ -2338,6 +2370,8 @@ class Kpcrudy extends \Kpcrudy\Config\Kpcrudy
 | `array $flashKeys` | `[]` | Missatges del CRUD (desat, esborrat, error...) a les claus de sessió del projecte en lloc del bloc d'avisos propi: `[tipus => clau de flashdata]`. Tipus: `success`, `danger`, `warning`, `info`. P. ex. `['success' => 'message', 'danger' => 'error']`. Els tipus que no hi siguin es continuen mostrant dins el CRUD. *Des de la 1.5*, la clau `details` rep les línies per registre d'una acció massiva que no s'ha fet sencera (`list<string>`); sense aquesta clau, surten dins el CRUD |
 | `?bool $errorDetails` | `null` | *Des de la 1.5.* Si el missatge d'error d'un desat o esborrat que falla porta el text de l'excepció (que sempre va al registre d'errors): `null` = només fora de producció, `false` = mai (cap detall intern a la pantalla), `true` = sempre |
 | `int $perPage` | `25` | Registres per pàgina |
+| `bool $ajaxList` | `false` | *Des de la 1.6.* Llistats amb AJAX a tots els CRUD (vegeu [`ajaxList()`](#ajaxlistbool-enabled--true-array-options---static)) |
+| `array $ajaxOptions` | `live` `false`, `minChars` `2`, `delay` `400` | *Des de la 1.6.* Opcions per defecte d'`ajaxList()` |
 | `array $perPageOptions` | `[10, 25, 50, 100]` | Opcions del selector "Per pàgina" |
 | `string $dateFormat` | `'d/m/Y'` | Format de les dates al llistat, la fitxa i el CSV |
 | `string $datetimeFormat` | `'d/m/Y H:i'` | Format de les dates amb hora |

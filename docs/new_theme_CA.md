@@ -103,6 +103,8 @@ Les funcions de CodeIgniter (`esc()`, `lang()`, `csrf_field()`, `site_url()`...)
 | `partials/filters.php` | Panell de filtres | `$filters`, `$filterHidden`, `$filtersReset`... |
 | `partials/flash.php` | Missatge (desat, esborrat, error...) | `$flash` |
 | `partials/pagination.php` | Paginació i "Registres X a Y de Z" | `$pagination` |
+| `partials/results.php` | Taula, accions massives i paginació: el que canvia amb `ajaxList()` | `$columns`, `$rows`, `$bulkActions`, `$pagination`, `$mobileCards` |
+| `fragment.php` | Resposta a les peticions d'`ajaxList()`; no cal canviar-la | `$ajax`, `$results`, `$panel`, `$deferred` |
 
 **Totes les variables** que rep cada plantilla estan documentades a la capçalera de la versió de [bootstrap5](../src/Views/bootstrap5). Les plantilles dels altres temes reben exactament les mateixes.
 
@@ -166,6 +168,16 @@ El CRUD i el seu JavaScript esperen uns noms concrets als formularis. El disseny
 | `<form data-kp-bulk="missatge">` | El formulari d'accions massives; avisa si no hi ha res seleccionat |
 | `<option data-confirm="..." data-url="...">` | Confirmació de l'acció massiva i, amb `data-url`, que es faci per GET (exportar) |
 | `<form id="kp-post-form" method="post">` | Formulari ocult que envien els botons d'acció POST |
+
+**Marques d'`ajaxList()`** (*des de la 1.6*). Sense la paraula `data-kp-ajax` a `list.php`, kpcrudy no fa servir AJAX amb el tema. Per activar-lo, copia aquestes marques del `list.php` de `bootstrap5`:
+
+| Element | Què fa |
+|---|---|
+| `data-kp-ajax` a `<div class="kpcrudy">` | L'estat del llistat (`$ajax`, en JSON); només quan `$ajax` no és `null` |
+| `<div data-kp-results>` | Dins del formulari massiu, al voltant de `partials/results`: el que es substitueix. La taula ha de ser en aquest parcial |
+| `<div data-kp-filters>` | Al voltant de `partials/filters`; amb `data-kp-deferred` quan `$filtersUrl` no és `null` (opcions diferides) |
+| `data-kp-filter-count` | El nombre de filtres actius; amb `hidden` quan és 0 |
+| `data-kp-status` | Text per a lectors de pantalla ("Registres 1 a 25 de 300") |
 
 Les **accions POST** (esborrar, restaurar, accions amb `'method' => 'post'`) són botons que envien aquest formulari ocult:
 

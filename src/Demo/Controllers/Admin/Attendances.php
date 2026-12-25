@@ -47,6 +47,9 @@ class Attendances extends BaseController
             ->setDefault('registered_at', date('Y-m-d H:i:s'))
             ->filters(['event_id', 'user_id', 'status', 'registered_at'])
             ->defaultOrder('registered_at', 'desc')
+            // Search, filters, sorting and pages only change the table; the options of the event
+            // and user filters are loaded when the filters panel is opened
+            ->ajaxList()
             ->beforeInsert(static function (array $data) {
                 $db = db_connect();
 

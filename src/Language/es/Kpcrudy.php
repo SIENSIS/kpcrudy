@@ -36,6 +36,7 @@ return [
     'filters'           => 'Filtros',
     'applyFilters'      => 'Filtrar',
     'resetFilters'      => 'Quitar filtros',
+    'loadFilters'       => 'Carga las opciones de los filtros',
     'all'               => '(todos)',
     'from'              => 'Desde',
     'to'                => 'Hasta',

@@ -8,13 +8,14 @@
  * @var string                     $listUrl
  * @var string                     $filtersReset
  * @var int                        $filtersActive
+ * @var bool                       $filtersOpen   Obert encara que no hi hagi cap filtre actiu
  */
 $input = 'block w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500';
 ?>
-<details class="mb-4"<?= $filtersActive > 0 ? ' open' : '' ?>>
+<details class="mb-4"<?= $filtersActive > 0 || ($filtersOpen ?? false) ? ' open' : '' ?>>
     <summary class="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
         <i class="bi bi-funnel"></i> <?= esc(lang('Kpcrudy.filters')) ?>
-        <?php if ($filtersActive > 0): ?><span class="rounded-full bg-blue-600 px-1.5 text-xs text-white"><?= $filtersActive ?></span><?php endif ?>
+        <span class="rounded-full bg-blue-600 px-1.5 text-xs text-white" data-kp-filter-count<?= $filtersActive > 0 ? '' : ' hidden' ?>><?= $filtersActive ?></span>
     </summary>
 
     <form method="get" action="<?= esc($listUrl, 'attr') ?>" class="mt-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">

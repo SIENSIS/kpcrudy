@@ -32,7 +32,7 @@ For complete recipes for common cases, see [howto_EN.md](howto_EN.md).
 - [Custom operations](#custom-operations): `addOperation`, `backToList`, `page`
 - [CSV import](#csv-import): `enableImport`, `callbackImport`
 - [Permissions](#permissions): `setPermission`, `unsetAdd`, `unsetEdit`, `unsetDelete`, `unsetShow`, `unsetExport`, `unsetTrash`, `unsetPurge`, `unsetSearch`, `unsetFilters`, `unsetBulk`, `readOnly`, `setResource`, `getResource`, `setPermissionResolver`, `isAllowed`, `permissionCatalogue`, `impliedPermissions`, `PermissionResolver`, only own records
-- [Display and navigation](#display-and-navigation): `columnPriority`, `rowActionsMenu`, `mobileCards`, `tree`, `setPerPage`, `defaultOrder`, `setBaseUrl`, `setBackUrl`, `setTheme`, `setLayout`, `setLayoutData`, `showTitle`, `getTitle`
+- [Display and navigation](#display-and-navigation): `columnPriority`, `rowActionsMenu`, `mobileCards`, `ajaxList`, `tree`, `setPerPage`, `defaultOrder`, `setBaseUrl`, `setBackUrl`, `setTheme`, `setLayout`, `setLayoutData`, `showTitle`, `getTitle`
 - [Access from callbacks](#access-from-callbacks): `getModel`, `getTable`, `getPrimaryKey`, `getBaseUrl`, `url`
 - [Masked ids](#masked-ids): `maskIds`, `encodeId`, `decodeId`, `maskId`, `unmaskId`, `idFromUrl`, `idForUrl`, `IdMasker`, `checkRoutes`
 - [Signed URLs](#signed-urls): `requireSignature`, `signedUrl`, `signUrl`, `checkSignature`, `hasValidSignature`
@@ -1661,6 +1661,37 @@ $crud->rowActionsMenu(3);   // show, edit and delete as buttons; with custom ope
 $crud->mobileCards()->columnPriority(['notes' => 2]);
 ```
 
+### `ajaxList(bool $enabled = true, array $options = []): static`
+
+*Since 1.6.* Search, filters, sorting, pagination and records per page of the list and the trash only change the table, without generating the page again. Off by default; `$ajaxList` in the [global configuration](#global-configuration) enables it in every CRUD and `ajaxList(false)` removes it from one.
+
+```php
+$crud->ajaxList();                                                  // Enter or the search button
+$crud->ajaxList(true, ['live' => true]);                            // and also while typing
+$crud->ajaxList(true, ['live' => true, 'minChars' => 3, 'delay' => 600]);
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `live` | `false` | Search while typing. Enter and the button still work, also with fewer characters than `minChars` |
+| `minChars` | `2` | With `live`: characters to type before searching (an empty box shows everything again) |
+| `delay` | `400` | With `live`: milliseconds without typing before searching |
+
+- **What it saves:** the layout, the CSS and JavaScript, the filter options and the trash count. The query of the records is the same: if the slow part is the SQL search, optimise the table or [`searchFields()`](#searchfieldsarray-fields-static).
+- **Deferred filters:** the options that come from the database (relations without `ajax`, `addFilter()` with a closure) are loaded when the panel is opened. The page only carries the ones already chosen.
+- **The browser's URL changes:** it can be shared, and back, forward and reload work. Routes, permissions and signed URLs are the same.
+- **If something fails** (error, expired session) or there is no JavaScript, pages load as always.
+- **With `live`** there is never more than one of these searches in progress: if the server is slow, the last text is requested when it finishes.
+- **JavaScript of your own on the rows:** the table is replaced, and a `<script>` printed by a `callbackColumn()` does not run in it. Use delegated listeners or the `kpcrudy:loaded` event:
+
+```js
+document.addEventListener('kpcrudy:loaded', function (e) {
+    initTooltips(e.target);   // e.target: the box of the table; e.detail.url: the loaded URL
+});
+```
+
+- **Themes of your own:** a theme with its own `list.php` from an earlier version keeps loading pages as always until you add the marks (see [How to make a theme](new_theme_EN.md)).
+
 ### `tree(string $parentField, array $options = []): static`
 
 *Since 1.1.* For self-referencing tables (pages with a parent page, categories with subcategories): the list shows each record under its parent, with the main column indented, while there is no search, filter or column sort (then it is a flat list). When saving, a parent that would create a cycle (the record itself or one of its descendants) is refused. If `$parentField` is also a [`setRelation()`](#setrelationstring-field-string-table-string-display-array-options---static) to the same table, the dropdown shows the options in tree order ("— — Child").
@@ -2205,6 +2236,7 @@ The configuration of the CRUD as an array, without running any operation or read
 | `relations` | `name => ['type' => '1-N'|'N-N', 'table', 'display', ...]` |
 | `translations` | `['table', 'fields', 'locales']` or `null` |
 | `tree` | The `tree()` options or `null` |
+| `ajaxList` | The options of `ajaxList()`, or `null` when it is off |
 | `actions`, `bulkActions`, `signedOperations` | Actions with their permission, and the operations that need a signed URL |
 
 ### `setRequest(IncomingRequest $request): static`
@@ -2338,6 +2370,8 @@ class Kpcrudy extends \Kpcrudy\Config\Kpcrudy
 | `array $flashKeys` | `[]` | The CRUD's messages (saved, deleted, error...) in the project's session keys instead of the CRUD's own alert block: `[type => flashdata key]`. Types: `success`, `danger`, `warning`, `info`. E.g. `['success' => 'message', 'danger' => 'error']`. The types not listed are still shown inside the CRUD. *Since 1.5*, the key `details` receives the per-record lines of a bulk action not fully done (`list<string>`); without it they are shown inside the CRUD |
 | `?bool $errorDetails` | `null` | *Since 1.5.* Whether the error message of a failed save or delete includes the exception's text (always written to the error log): `null` = only outside production, `false` = never (no internal details on screen), `true` = always |
 | `int $perPage` | `25` | Records per page |
+| `bool $ajaxList` | `false` | *Since 1.6.* AJAX lists in every CRUD (see [`ajaxList()`](#ajaxlistbool-enabled--true-array-options---static)) |
+| `array $ajaxOptions` | `live` `false`, `minChars` `2`, `delay` `400` | *Since 1.6.* Default options of `ajaxList()` |
 | `array $perPageOptions` | `[10, 25, 50, 100]` | Options of the "Per page" selector |
 | `string $dateFormat` | `'d/m/Y'` | Date format in the list, the detail view and the CSV |
 | `string $datetimeFormat` | `'d/m/Y H:i'` | Format of dates with time |

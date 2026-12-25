@@ -93,6 +93,7 @@ In the examples, `$crud` is an instance of `Kpcrudy\Crud` inside a controller me
 - [Translations with a fallback language](#translations-with-a-fallback-language)
 - [Import and export translated fields](#import-and-export-translated-fields)
 - [Lists that work on phones](#lists-that-work-on-phones)
+- [Heavy lists without page reloads](#heavy-lists-without-page-reloads)
 - [Relation with thousands of records (AJAX search)](#relation-with-thousands-of-records-ajax-search)
 - [A tree of pages](#a-tree-of-pages)
 - [Search in another table](#search-in-another-table)
@@ -1941,6 +1942,25 @@ $crud->columns(['name', 'email', 'city_id', 'created_at', 'notes'])
 - `mobileCards()`: the table becomes cards with "Label: value" on phones.
 
 The filters panel is already collapsible (it opens when a filter is active).
+
+### Heavy lists without page reloads
+
+With big tables, relations with many records in the filters or a heavy layout, [`ajaxList()`](functions_EN.md#ajaxlistbool-enabled--true-array-options---static) makes search, filters, sorting and pagination change only the table:
+
+```php
+$crud->setTable('invoices')
+     ->setRelation('customer_id', 'customers', 'name')
+     ->filters(['customer_id', 'status', 'issued_at'])   // customers are loaded when the filters are opened
+     ->searchFields(['number', 'reference'])             // the fewer columns, the faster the search
+     ->ajaxList();                                       // or ajaxList(true, ['live' => true])
+```
+
+For every CRUD, in `app/Config/Kpcrudy.php`:
+
+```php
+public bool $ajaxList     = true;
+public array $ajaxOptions = ['live' => false, 'minChars' => 2, 'delay' => 400];
+```
 
 ### Relation with thousands of records (AJAX search)
 

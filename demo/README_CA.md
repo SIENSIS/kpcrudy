@@ -216,6 +216,7 @@ La demo també funciona amb una **Content-Security-Policy** estricta (activada a
 - **Camps d'alta i d'edició diferents**, amb usuari i esdeveniment de només lectura en edició.
 - **Valors per defecte** (`setDefault`).
 - **Hook** `beforeInsert`: evita duplicats i controla l'aforament.
+- **Llistat sense recarregar la pàgina** (`ajaxList()`): les opcions dels filtres es carreguen en obrir el panell. Als esdeveniments, a més, es cerca mentre s'escriu.
 - **Filtres enllaçables**: des d'usuaris i esdeveniments s'hi arriba amb `?f[user_id]=…` o `?f[event_id]=…`. Aquestes accions fan servir `{id}`, l'id real, perquè els filtres treballen amb els valors reals.
 - **Accions massives** pròpies: marcar assistència o absència.
 

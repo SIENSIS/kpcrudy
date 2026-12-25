@@ -29,6 +29,7 @@ Funcionalitats:
 - Funciona amb una **Content-Security-Policy** estricta (nonces de CodeIgniter, sense gestors d'esdeveniments ni atributs `style` en línia), o **sense cap codi en línia** (`$assetsMode = 'external'`)
 - **Gestors de fitxers**: desa els fitxers amb el teu emmagatzematge (discos privats, S3, el servei del projecte) amb `UploadHandler`
 - **Cerca i filtres propis** (`searchCallback()`, `addFilter()`) per a valors d'altres taules
+- **Llistats amb AJAX** (`ajaxList()`): cerca, filtres, ordre i paginació sense recarregar la pàgina, i cerca opcional mentre s'escriu
 - **Cerca AJAX** per a relacions amb milers de registres, **arbres** per a taules autoreferenciades, **llistats per al mòbil** (prioritat de columnes, menú d'accions, targetes)
 - **Idiomes de reserva** a les traduccions i camps traduïts a la **importació i exportació CSV**
 - **`Crud::capture()` / `describe()`**: consulta la configuració d'un CRUD sense executar-lo (també des de `spark`)
@@ -776,6 +777,7 @@ Les plantilles de cada tema són a `src/Views/{tema}`:
 ```
 layout.php          pàgina completa (layout 'default')
 list.php            llistat i paperera
+fragment.php        resposta AJAX del llistat (ajaxList())
 form.php            alta i edició
 show.php            detall
 import.php          importació CSV
@@ -786,6 +788,7 @@ partials/
     filters.php     panell de filtres
     flash.php       missatges
     pagination.php  paginació
+    results.php     taula, accions massives i paginació
 ```
 
 Per fer un tema propi, registra'n el directori a `$themes` i copia-hi **només les plantilles que vulguis canviar**: les que falten es carreguen del tema pare (si n'hi ha) i, al final, de `bootstrap5`. Dins de les plantilles, `$this` és un `Kpcrudy\Renderer`, amb `render()` per incloure parcials, `renderParent()` per ampliar la plantilla del tema pare, `hidden()` i `attrs()`. Les variables que rep cada plantilla estan documentades a la capçalera de la versió de `bootstrap5`.

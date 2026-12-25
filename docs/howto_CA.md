@@ -93,6 +93,7 @@ Als exemples, `$crud` és una instància de `Kpcrudy\Crud` dins d'un mètode de 
 - [Traduccions amb un idioma de reserva](#traduccions-amb-un-idioma-de-reserva)
 - [Importar i exportar camps traduïts](#importar-i-exportar-camps-traduïts)
 - [Llistats que funcionen al mòbil](#llistats-que-funcionen-al-mòbil)
+- [Llistats pesats sense recarregar la pàgina](#llistats-pesats-sense-recarregar-la-pàgina)
 - [Relació amb milers de registres (cerca AJAX)](#relació-amb-milers-de-registres-cerca-ajax)
 - [Un arbre de pàgines](#un-arbre-de-pàgines)
 - [Cercar en una altra taula](#cercar-en-una-altra-taula)
@@ -1941,6 +1942,25 @@ $crud->columns(['name', 'email', 'city_id', 'created_at', 'notes'])
 - `mobileCards()`: la taula es converteix en targetes amb "Etiqueta: valor" al mòbil.
 
 El panell de filtres ja és plegable (s'obre quan hi ha un filtre actiu).
+
+### Llistats pesats sense recarregar la pàgina
+
+Amb taules grans, relacions amb molts registres als filtres o un layout pesat, [`ajaxList()`](functions_CA.md#ajaxlistbool-enabled--true-array-options---static) fa que la cerca, els filtres, l'ordre i la paginació només canviïn la taula:
+
+```php
+$crud->setTable('invoices')
+     ->setRelation('customer_id', 'customers', 'name')
+     ->filters(['customer_id', 'status', 'issued_at'])   // els clients es carreguen en obrir els filtres
+     ->searchFields(['number', 'reference'])             // com menys columnes, més ràpida la cerca
+     ->ajaxList();                                       // o ajaxList(true, ['live' => true])
+```
+
+Per a tots els CRUD, a `app/Config/Kpcrudy.php`:
+
+```php
+public bool $ajaxList     = true;
+public array $ajaxOptions = ['live' => false, 'minChars' => 2, 'delay' => 400];
+```
 
 ### Relació amb milers de registres (cerca AJAX)
 

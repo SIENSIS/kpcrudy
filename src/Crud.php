@@ -134,6 +134,38 @@ class Crud
     protected bool $mobileCards = false;
 
     /**
+     * Llistat amb AJAX (ajaxList()): cerca, filtres, ordre i paginació sense recarregar la pàgina.
+     */
+    protected bool $ajaxList;
+
+    /**
+     * @var array{live: bool, minChars: int, delay: int}
+     */
+    protected array $ajaxOptions = ['live' => false, 'minChars' => 2, 'delay' => 400];
+
+    /**
+     * Parts del llistat que demana la petició actual (capçalera X-Kpcrudy-Part): 'results',
+     * 'filters'; buit = la pàgina sencera.
+     *
+     * @var list<string>
+     */
+    protected array $ajaxParts = [];
+
+    /**
+     * Si les opcions dels filtres que surten de la base de dades es deixen per quan s'obri el
+     * panell: només es consulta el valor triat.
+     */
+    protected bool $deferOptions = false;
+
+    /**
+     * Text dels valors dels filtres de relació ja validats sense carregar totes les opcions
+     * del desplegable (validFilters()).
+     *
+     * @var array<string, string>
+     */
+    protected array $checkedFilters = [];
+
+    /**
      * Si l'exportació CSV porta una columna per idioma dels camps traduïts (exportTranslations()).
      */
     protected bool $exportAllLocales = false;
@@ -393,6 +425,8 @@ class Crud
         $this->layoutSection  = $this->config->layoutSection;
         $this->showTitle      = $this->config->showTitle;
         $this->maskIds        = $this->config->maskIds;
+
+        $this->ajaxList($this->config->ajaxList, $this->config->ajaxOptions);
 
         helper('url');
     }
@@ -822,6 +856,34 @@ class Crud
     public function mobileCards(bool $enabled = true): static
     {
         $this->mobileCards = $enabled;
+
+        return $this;
+    }
+
+    /**
+     * Llistat i paperera amb AJAX: la cerca, els filtres, l'ordre, la paginació i els registres
+     * per pàgina només canvien la taula, sense tornar a generar la pàgina (layout, opcions dels
+     * filtres, recompte de la paperera). La URL del navegador també canvia. Les opcions dels
+     * filtres que surten de la base de dades es carreguen en obrir el panell de filtres.
+     * Sense JavaScript, o si una petició falla, es navega com sempre.
+     *
+     * Opcions (la resta, de Config\Kpcrudy::$ajaxOptions):
+     *  - live:     cerca mentre s'escriu, a més d'amb Enter o el botó (false);
+     *  - minChars: amb live, caràcters mínims per cercar (2);
+     *  - delay:    amb live, mil·lisegons sense escriure abans de cercar (400).
+     *
+     * @param array{live?: bool, minChars?: int, delay?: int} $options
+     */
+    public function ajaxList(bool $enabled = true, array $options = []): static
+    {
+        $options += $this->ajaxOptions;
+
+        $this->ajaxList    = $enabled;
+        $this->ajaxOptions = [
+            'live'     => (bool) $options['live'],
+            'minChars' => max(1, (int) $options['minChars']),
+            'delay'    => max(0, (int) $options['delay']),
+        ];
 
         return $this;
     }
@@ -1731,6 +1793,7 @@ class Crud
             'relations'        => $relations,
             'translations'     => $this->translations === null ? null : ['table' => $this->translations['table'], 'fields' => $this->translations['fields'], 'locales' => $this->translations['locales'], 'filters' => array_keys($this->translations['filters'])],
             'tree'             => $this->tree,
+            'ajaxList'         => $this->ajaxList ? $this->ajaxOptions : null,
             'actions'          => array_map(static fn (array $a): array => ['label' => $a['label'], 'method' => $a['method'], 'permission' => $a['permission']], $this->actions),
             'bulkActions'      => array_map(static fn (array $a): array => ['label' => $a['label'] ?? '', 'permission' => $a['permission'] ?? null], $this->bulkActions),
             'signedOperations' => $this->signAll ? ['*'] : $this->signedOperations,
@@ -2713,13 +2776,28 @@ class Crud
             throw PageNotFoundException::forPageNotFound(lang('Kpcrudy.notAllowed'));
         }
 
-        $state   = $this->readState();
+        $ajax            = $this->ajaxSupported();
+        $this->ajaxParts = $ajax ? $this->requestedParts() : [];
+
+        // Totes les opcions només es carreguen quan es demanen (o sense JavaScript, amb kp_filters)
+        $forced             = (bool) $this->request->getGet('kp_filters');
+        $this->deferOptions = $ajax && ! $forced && $this->ajaxParts !== ['filters'];
+
+        $state = $this->readState();
+
+        if ($this->ajaxParts === ['filters']) {
+            // Només el panell de filtres: no cal consultar els registres
+            return $this->fragment($trash, $state);
+        }
+
+        // Abans de construir la consulta del llistat: una altra consulta en perdria els àlies
+        $total = $this->countWithoutJoins($trash, $state);
         // L'ordre d'arbre es calcula abans de construir la consulta del llistat
         $tree    = $this->treeActive($state) ? $this->treeIds($trash) : null;
         $builder = $this->selectBuilder($trash);
         $this->applySearchAndFilters($builder, $state);
 
-        $total  = $builder->countAllResults(false);
+        $total ??= $builder->countAllResults(false);
         $pages  = max(1, (int) ceil($total / $state['per_page']));
         $page   = $state['page'] = min($state['page'], $pages);
         $offset = ($page - 1) * $state['per_page'];
@@ -2800,28 +2878,12 @@ class Crud
             ];
         }
 
-        $trashCount = (! $trash && $this->can('trash')) ? $this->baseBuilder(true)->countAllResults() : 0;
-        $title      = $trash ? lang('Kpcrudy.trashTitle', [$this->subjectPlural]) : $this->subjectPlural;
-
-        return $this->output('list', [
-            'trash'          => $trash,
-            'mobileCards'    => $this->mobileCards,
-            'columns'        => $columns,
-            'rows'           => $items,
-            'state'          => $state,
-            'listUrl'        => $this->listUrl($trash),
-            'bulkUrl'        => $this->url('bulk'),
-            // Els formularis GET no envien els paràmetres de l'action: la signatura va en camps ocults
-            'searchHidden'   => $this->stateQuery($state, ['q' => '', 'page' => 1, 'per_page' => null]) + $this->signatureParams($trash ? 'trash' : 'list'),
-            'filterHidden'   => array_intersect_key($this->stateQuery($state), array_flip(['q', 'per_page', 'sort', 'dir'])) + $this->signatureParams($trash ? 'trash' : 'list'),
-            'filters'        => $this->can('filters') ? $this->filterData($state) : [],
-            'filtersActive'  => count($this->stateQuery($state)['f'] ?? []),
-            'filtersReset'   => $this->listUrl($trash, $this->stateQuery($state, ['f' => [], 'page' => 1])),
-            'canSearch'      => $this->can('search') && ($this->searchFieldList() !== [] || $this->searchCallbacks !== []),
-            'perPageOptions' => $this->perPageOptions,
-            'headerActions'  => $this->headerActionList($trash, $state, $trashCount),
-            'bulkActions'    => $this->bulkActionList($trash),
-            'pagination'     => [
+        $results = [
+            'mobileCards' => $this->mobileCards,
+            'columns'     => $columns,
+            'rows'        => $items,
+            'bulkActions' => $this->bulkActionList($trash),
+            'pagination'  => [
                 'total' => $total,
                 'page'  => $page,
                 'pages' => $pages,
@@ -2829,7 +2891,249 @@ class Crud
                 'to'    => $offset + count($rows),
                 'links' => $this->paginationLinks($page, $pages, fn (int $p): string => $this->listUrl($trash, $this->stateQuery($state, ['page' => $p]))),
             ],
+        ];
+
+        if ($this->ajaxParts !== []) {
+            return $this->fragment($trash, $state, $results);
+        }
+
+        $trashCount = (! $trash && $this->can('trash')) ? $this->baseBuilder(true)->countAllResults() : 0;
+        $title      = $trash ? lang('Kpcrudy.trashTitle', [$this->subjectPlural]) : $this->subjectPlural;
+
+        return $this->output('list', $results + $this->filterPanel($trash, $state) + [
+            'trash'          => $trash,
+            'state'          => $state,
+            'listUrl'        => $this->listUrl($trash),
+            'bulkUrl'        => $this->url('bulk'),
+            // Els formularis GET no envien els paràmetres de l'action: la signatura va en camps ocults
+            'searchHidden'   => $this->searchHidden($trash, $state),
+            'filtersOpen'    => $forced,
+            // Dades per al JavaScript i, sense JavaScript, enllaç amb el panell de filtres sencer
+            'ajax'           => $ajax ? $this->ajaxState($trash, $state) + $this->ajaxOptions : null,
+            'filtersUrl'     => $this->hasDeferredFilters() ? $this->listUrl($trash, $this->stateQuery($state) + ['kp_filters' => 1]) : null,
+            'canSearch'      => $this->can('search') && ($this->searchFieldList() !== [] || $this->searchCallbacks !== []),
+            'perPageOptions' => $this->perPageOptions,
+            'headerActions'  => $this->headerActionList($trash, $state, $trashCount),
         ], $title);
+    }
+
+    /**
+     * Si el llistat funciona amb AJAX: ajaxList() i una plantilla list.php amb les marques
+     * data-kp-ajax. Un tema propi amb una còpia antiga de list.php continua navegant com sempre.
+     */
+    protected function ajaxSupported(): bool
+    {
+        return $this->ajaxList
+            && str_contains((string) file_get_contents($this->renderer()->locate('list')), 'data-kp-ajax');
+    }
+
+    /**
+     * Parts del llistat que demana el JavaScript (capçalera X-Kpcrudy-Part).
+     *
+     * @return list<string>
+     */
+    protected function requestedParts(): array
+    {
+        $parts = array_map('trim', explode(',', $this->request->getHeaderLine('X-Kpcrudy-Part')));
+
+        return array_values(array_intersect(['results', 'filters'], $parts));
+    }
+
+    /**
+     * Resposta a una petició AJAX del llistat: només l'HTML de les parts demanades, sense
+     * layout, i l'estat del llistat per actualitzar els enllaços i els formularis de la pàgina.
+     *
+     * @param array<string, mixed>      $state
+     * @param array<string, mixed>|null $results
+     */
+    protected function fragment(bool $trash, array $state, ?array $results = null): string
+    {
+        // La mateixa URL torna la pàgina sencera sense la capçalera: no s'ha de desar enlloc
+        service('response')->setHeader('Cache-Control', 'no-store')->setHeader('Vary', 'X-Kpcrudy-Part');
+
+        $ajax = $this->ajaxState($trash, $state);
+
+        if ($results !== null) {
+            $ajax['status'] = lang('Kpcrudy.showing', [$results['pagination']['from'], $results['pagination']['to'], $results['pagination']['total']]);
+        }
+
+        return $this->renderer()->render('fragment', [
+            'ajax'     => $ajax,
+            'results'  => $results,
+            'panel'    => in_array('filters', $this->ajaxParts, true) ? $this->filterPanel($trash, $state) + ['listUrl' => $this->listUrl($trash)] : null,
+            'deferred' => $this->hasDeferredFilters(),
+        ]);
+    }
+
+    /**
+     * El que el JavaScript del llistat ha d'actualitzar fora de la taula.
+     *
+     * @param array<string, mixed> $state
+     *
+     * @return array<string, mixed>
+     */
+    protected function ajaxState(bool $trash, array $state): array
+    {
+        $query = $this->stateQuery($state);
+
+        return [
+            'q'             => $state['q'],
+            'perPage'       => $state['per_page'],
+            'filtersActive' => count($query['f'] ?? []),
+            'searchHidden'  => $this->hiddenPairs($this->searchHidden($trash, $state)),
+            'filterHidden'  => $this->hiddenPairs($this->filterHidden($trash, $state)),
+            'reset'         => $this->filtersReset($trash, $state),
+            'export'        => $this->can('export') ? $this->exportUrl($trash, $state) : null,
+        ];
+    }
+
+    /**
+     * Paràmetres (fins i tot niats) com a parelles [nom, valor] de camps de formulari.
+     *
+     * @param array<array-key, mixed> $values
+     *
+     * @return list<array{0: string, 1: string}>
+     */
+    protected function hiddenPairs(array $values, string $prefix = ''): array
+    {
+        $pairs = [];
+
+        foreach ($values as $key => $value) {
+            $name  = $prefix === '' ? (string) $key : $prefix . '[' . $key . ']';
+            $pairs = [...$pairs, ...(is_array($value) ? $this->hiddenPairs($value, $name) : [[$name, (string) $value]])];
+        }
+
+        return $pairs;
+    }
+
+    /**
+     * Camps ocults del formulari de cerca: la resta de l'estat i, si cal, la signatura.
+     *
+     * @param array<string, mixed> $state
+     *
+     * @return array<string, mixed>
+     */
+    protected function searchHidden(bool $trash, array $state): array
+    {
+        return $this->stateQuery($state, ['q' => '', 'page' => 1, 'per_page' => null]) + $this->signatureParams($trash ? 'trash' : 'list');
+    }
+
+    /**
+     * Camps ocults del formulari de filtres.
+     *
+     * @param array<string, mixed> $state
+     *
+     * @return array<string, mixed>
+     */
+    protected function filterHidden(bool $trash, array $state): array
+    {
+        return array_intersect_key($this->stateQuery($state), array_flip(['q', 'per_page', 'sort', 'dir'])) + $this->signatureParams($trash ? 'trash' : 'list');
+    }
+
+    /**
+     * @param array<string, mixed> $state
+     */
+    protected function filtersReset(bool $trash, array $state): string
+    {
+        return $this->listUrl($trash, $this->stateQuery($state, ['f' => [], 'page' => 1]));
+    }
+
+    /**
+     * Dades de la plantilla partials/filters.
+     *
+     * @param array<string, mixed> $state
+     *
+     * @return array<string, mixed>
+     */
+    protected function filterPanel(bool $trash, array $state): array
+    {
+        return [
+            'filters'       => $this->can('filters') ? $this->filterData($state) : [],
+            'filterHidden'  => $this->filterHidden($trash, $state),
+            'filtersActive' => count($this->stateQuery($state)['f'] ?? []),
+            'filtersReset'  => $this->filtersReset($trash, $state),
+        ];
+    }
+
+    /**
+     * Si les opcions d'un filtre surten de la base de dades (relació en un desplegable) o
+     * d'una Closure (addFilter()), i no val la pena carregar-les fins que s'obre el panell.
+     */
+    protected function isCostlyFilter(string $name): bool
+    {
+        if (isset($this->customFilters[$name])) {
+            return $this->customFilters[$name]['type'] === 'select' && $this->customFilters[$name]['options'] instanceof Closure;
+        }
+
+        return $this->isRelationSelect($name);
+    }
+
+    protected function hasDeferredFilters(): bool
+    {
+        if (! $this->deferOptions || ! $this->can('filters')) {
+            return false;
+        }
+
+        foreach ([...$this->filterFieldList(), ...array_keys($this->customFilters)] as $name) {
+            if ($this->isCostlyFilter($name)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Si un camp és una relació que es mostra en un desplegable amb tots els registres.
+     */
+    protected function isRelationSelect(string $name): bool
+    {
+        return (isset($this->relations[$name]) || isset($this->relationsNN[$name]))
+            && ! $this->isLookup($name) && in_array($this->typeOf($name), ['relation', 'relation_nn'], true);
+    }
+
+    /**
+     * Total del llistat sense els JOIN de les relacions i les traduccions, que no canvien el
+     * nombre de registres. null si alguna condició els pot fer servir (cerca en una relació o
+     * una traducció, condicions pròpies): aleshores es compta sobre la consulta sencera.
+     *
+     * @param array<string, mixed> $state
+     */
+    protected function countWithoutJoins(bool $trash, array $state): ?int
+    {
+        if (($this->relations === [] && $this->translations === null) || $this->whereCallbacks !== []) {
+            return null;
+        }
+
+        foreach (array_keys($this->where) as $key) {
+            // Només "camp" o "camp operador" de la taula: res d'SQL lliure ni d'altres taules
+            if (! is_string($key) || preg_match('/^\s*(\w+)\s*(?:[<>=!]+)?\s*$/', $key, $m) !== 1 || ! isset($this->meta[$m[1]])) {
+                return null;
+            }
+        }
+
+        if ($state['q'] !== '' && $this->can('search')) {
+            if ($this->searchCallbacks !== []) {
+                return null;
+            }
+
+            foreach ($this->searchFieldList() as $name) {
+                if (isset($this->relations[$name]) || $this->isTranslated($name)) {
+                    return null;
+                }
+            }
+        }
+
+        foreach (array_keys($this->cleanFilters($state['f'])) as $name) {
+            if (isset($this->customFilters[$name]) || $this->isTranslated((string) $name)) {
+                return null;
+            }
+        }
+
+        $builder = $this->baseBuilder($trash);
+        $this->applySearchAndFilters($builder, $state);
+
+        return $builder->countAllResults();
     }
 
     protected function formOperation(?string $id): ResponseInterface|string
@@ -4449,9 +4753,8 @@ class Crud
                 continue;
             }
 
-            // Els desplegables només admeten les seves opcions
             // Els desplegables només admeten les seves opcions (les relacions AJAX ja s'han validat a readState())
-            if ($kind === 'select' && ! $this->isLookup($name) && ! array_key_exists((string) $value, $this->optionsFor($name))) {
+            if ($kind === 'select' && ! $this->isLookup($name) && ! isset($this->checkedFilters[$name]) && ! array_key_exists((string) $value, $this->optionsFor($name))) {
                 continue;
             }
 
@@ -5874,6 +6177,8 @@ class Crud
     protected function filterData(array $state): array
     {
         $filters = [];
+        // Opcions que es carregaran en obrir el panell (ajaxList())
+        $deferred = fn (string $name): bool => $this->deferOptions && $this->isCostlyFilter($name);
 
         foreach ($this->filterFieldList() as $name) {
             $kind  = $this->filterKind($name);
@@ -5889,7 +6194,11 @@ class Crud
                     'number', 'decimal' => 'number',
                     default => 'text',
                 },
-                'options' => $kind === 'select' && ! $this->isLookup($name) ? $this->optionsFor($name) : [],
+                'options' => match (true) {
+                    $kind !== 'select' || $this->isLookup($name) => [],
+                    $deferred($name)                             => isset($this->checkedFilters[$name]) ? [(string) $value => $this->checkedFilters[$name]] : [],
+                    default                                      => $this->optionsFor($name),
+                },
                 'lookup'  => $this->isLookup($name) ? $this->lookupData($name, $state['f'][$name] ?? null) : null,
                 'value'   => $kind === 'range'
                     ? ['from' => is_scalar($value['from'] ?? null) ? (string) $value['from'] : '', 'to' => is_scalar($value['to'] ?? null) ? (string) $value['to'] : '']
@@ -5905,7 +6214,7 @@ class Crud
                 'label'   => $filter['label'],
                 'kind'    => $filter['type'],
                 'input'   => 'text',
-                'options' => $filter['type'] === 'select' ? $this->customFilterOptions($key) : [],
+                'options' => $filter['type'] === 'select' && ! $deferred($key) ? $this->customFilterOptions($key) : [],
                 'value'   => is_scalar($value) ? (string) $value : '',
             ];
         }
@@ -6091,16 +6400,7 @@ class Crud
         }
 
         if ($this->can('export')) {
-            $query = $this->stateQuery($state, ['page' => null]);
-
-            if ($trash) {
-                $query['trash'] = 1;
-            }
-
-            // L'exportació de la paperera es signa amb un abast propi: un enllaç d'exportació
-            // del llistat no serveix per exportar la paperera
-            $export    = $trash ? $this->signIfRequired($this->rawUrl('export'), 'export', 'crud-trash') : $this->url('export');
-            $actions[] = $this->builtinAction('export', $this->withQuery($export, $query), 'bi bi-filetype-csv', 'btn-outline-success');
+            $actions[] = $this->builtinAction('export', $this->exportUrl($trash, $state), 'bi bi-filetype-csv', 'btn-outline-success');
         }
 
         if (! $trash && $this->importAllowed()) {
@@ -6108,6 +6408,26 @@ class Crud
         }
 
         return $actions;
+    }
+
+    /**
+     * URL d'exportació del llistat amb la cerca, els filtres i l'ordre actuals.
+     *
+     * @param array<string, mixed> $state
+     */
+    protected function exportUrl(bool $trash, array $state): string
+    {
+        $query = $this->stateQuery($state, ['page' => null]);
+
+        if ($trash) {
+            $query['trash'] = 1;
+        }
+
+        // L'exportació de la paperera es signa amb un abast propi: un enllaç d'exportació
+        // del llistat no serveix per exportar la paperera
+        $export = $trash ? $this->signIfRequired($this->rawUrl('export'), 'export', 'crud-trash') : $this->url('export');
+
+        return $this->withQuery($export, $query);
     }
 
     /**
@@ -6238,6 +6558,14 @@ class Crud
                 unset($filters[$name]);
             } elseif ($this->isLookup($name) && $this->relationText($name, $value) === null) {
                 unset($filters[$name]);
+            } elseif ($this->deferOptions && $this->isRelationSelect($name)) {
+                $text = $this->relationText($name, $value);
+
+                if ($text === null) {
+                    unset($filters[$name]);
+                } else {
+                    $this->checkedFilters[$name] = $text;
+                }
             }
         }
 
@@ -6525,6 +6853,8 @@ class Crud
     protected function exportResponse(bool $trash, ?array $ids): ResponseInterface
     {
         $state   = $this->readState();
+        $max     = $this->config->exportMaxRows;
+        $total   = $ids === null && $max > 0 ? $this->countWithoutJoins($trash, $state) : null;
         $builder = $this->selectBuilder($trash);
 
         if ($ids === null) {
@@ -6533,9 +6863,7 @@ class Crud
             $builder->whereIn("{$this->table}.{$this->primaryKey}", $ids);
         }
 
-        $max = $this->config->exportMaxRows;
-
-        if ($max > 0 && $builder->countAllResults(false) > $max) {
+        if ($max > 0 && ($total ?? $builder->countAllResults(false)) > $max) {
             return $this->redirectToList('warning', lang('Kpcrudy.exportTooMany', [$max]));
         }
 

@@ -344,7 +344,12 @@
 
         // Desplegables que envien el formulari en canviar (p. ex. "per pàgina")
         if (e.target.matches('[data-kp-autosubmit]') && e.target.form) {
-            e.target.form.submit();
+            // Amb ajaxList() cal l'esdeveniment submit, que submit() no envia
+            if (e.target.form.closest('[data-kp-ajax]') && e.target.form.requestSubmit) {
+                e.target.form.requestSubmit();
+            } else {
+                e.target.form.submit();
+            }
         }
     });
 
@@ -410,4 +415,349 @@
             e.preventDefault();
         }
     });
+
+    // ------------------------------------------------------------------
+    // Llistat amb AJAX (ajaxList()): la cerca, els filtres, l'ordre i la paginació demanen la
+    // mateixa URL amb la capçalera X-Kpcrudy-Part i només se'n canvia la taula. Si alguna cosa
+    // no va bé (error, sessió caducada, resposta que no és del CRUD), es navega a la URL.
+    // Després de cada canvi s'envia "kpcrudy:loaded" (detail: url, root) des de la taula.
+    // ------------------------------------------------------------------
+    var LIST_PARAM = /^(page|per_page|q|sort|dir|kp_exp|kp_sig|f\[.*)$/;
+    var ajaxLists = [];
+
+    function ajaxList(element) {
+        var root = element && element.closest ? element.closest('.kpcrudy[data-kp-ajax]') : null;
+        if (!root || !window.fetch || !window.AbortController || !window.DOMParser) { return null; }
+
+        for (var i = 0; i < ajaxLists.length; i++) {
+            if (ajaxLists[i].root === root) { return ajaxLists[i]; }
+        }
+
+        var state = JSON.parse(root.getAttribute('data-kp-ajax'));
+        var list = {
+            root: root,
+            state: state,
+            options: { live: state.live, minChars: state.minChars, delay: state.delay },
+            url: window.location.href.split('#')[0],
+            abort: null,       // petició en curs
+            liveUrl: null,     // última cerca escrita mentre n'hi ha una altra en curs
+            liveTimer: null,
+            liveEntry: false   // l'entrada actual de l'historial és d'una cerca mentre s'escriu
+        };
+        ajaxLists.push(list);
+
+        return list;
+    }
+
+    // Només les URL d'aquesta mateixa pàgina amb paràmetres del llistat: una altra adreça, o
+    // un paràmetre d'una acció pròpia, es navega com sempre
+    function listUrl(href) {
+        var url = new URL(href, window.location.href);
+        if (url.origin !== window.location.origin || url.pathname !== window.location.pathname) { return null; }
+
+        var known = true;
+        url.searchParams.forEach(function (value, name) { known = known && LIST_PARAM.test(name); });
+        url.hash = '';
+
+        return known ? url.href : null;
+    }
+
+    function formUrl(form) {
+        var url = new URL(form.action, window.location.href);
+        var params = new URLSearchParams();
+
+        new FormData(form).forEach(function (value, name) {
+            if (typeof value === 'string' && value !== '') { params.append(name, value); }
+        });
+        url.search = params.toString();
+
+        return listUrl(url.href);
+    }
+
+    function filterParams(href) {
+        var pairs = [];
+        new URL(href, window.location.href).searchParams.forEach(function (value, name) {
+            if (name.indexOf('f[') === 0 && value !== '') { pairs.push(name + '=' + value); }
+        });
+
+        return pairs.sort().join('&');
+    }
+
+    function requestPart(url, part, signal) {
+        return fetch(url, {
+            credentials: 'same-origin',
+            cache: 'no-store',
+            signal: signal,
+            headers: { 'Accept': 'text/html', 'X-Requested-With': 'XMLHttpRequest', 'X-Kpcrudy-Part': part }
+        }).then(function (response) {
+            if (!response.ok) { throw new Error('HTTP ' + response.status); }
+            return response.text();
+        }).then(function (html) {
+            var fragment = new DOMParser().parseFromString(html, 'text/html').querySelector('[data-kp-fragment]');
+            if (!fragment) { throw new Error('Not a kpcrudy list'); }
+            return fragment;
+        });
+    }
+
+    function searchInput(list) {
+        return list.root.querySelector('form[method="get"] input[name="q"]:not([type="hidden"])');
+    }
+
+    function filterForm(root) {
+        return root.querySelector('[data-kp-filters] form');
+    }
+
+    function setHidden(form, pairs) {
+        if (!form) { return; }
+
+        form.querySelectorAll('input[type="hidden"]').forEach(function (input) {
+            if (!input.closest('[data-kp-lookup]')) { input.remove(); }
+        });
+        pairs.slice().reverse().forEach(function (pair) {
+            var input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = pair[0];
+            input.value = pair[1];
+            form.insertBefore(input, form.firstChild);
+        });
+    }
+
+    function clearFilters(form) {
+        if (!form) { return; }
+
+        form.querySelectorAll('input, select').forEach(function (field) {
+            if (field.type !== 'hidden' || field.closest('[data-kp-lookup]')) { field.value = ''; }
+        });
+    }
+
+    // Enllaços de fora de la taula (exportar, treure els filtres): es reconeixen per la URL que
+    // tenien, i així no depenen de les plantilles del tema
+    function setLinks(root, from, to) {
+        if (!from || !to) { return; }
+
+        root.querySelectorAll('a[href]').forEach(function (link) {
+            if (link.getAttribute('href') === from) { link.setAttribute('href', to); }
+        });
+    }
+
+    // Posició de l'enllaç de la capçalera que té el focus, per tornar-l'hi amb la taula nova
+    function focusedColumn(results) {
+        var cell = document.activeElement && results.contains(document.activeElement) ? document.activeElement.closest('th') : null;
+
+        return cell ? Array.prototype.indexOf.call(cell.parentNode.children, cell) : -1;
+    }
+
+    function showResults(list, fragment, url, source) {
+        var root = list.root;
+        var before = list.state;
+        var after = JSON.parse(fragment.getAttribute('data-kp-fragment'));
+        var results = root.querySelector('[data-kp-results]');
+        var focused = results.contains(document.activeElement);
+        var column = focusedColumn(results);
+
+        results.innerHTML = fragment.querySelector('[data-kp-results]').innerHTML;
+
+        // El panell de filtres: ve amb la resposta, es buida o ja és com l'ha deixat l'usuari
+        var form = filterForm(root);
+        var panel = filterForm(fragment);
+        if (form && panel) {
+            form.replaceWith(document.importNode(panel, true));
+            form = filterForm(root);
+            root.querySelector('[data-kp-filters]').toggleAttribute('data-kp-deferred', fragment.querySelector('[data-kp-deferred]') !== null);
+        } else if (source !== 'filters' && filterParams(url) !== filterParams(list.url)) {
+            clearFilters(form);
+        }
+
+        var input = searchInput(list);
+        setHidden(input ? input.form : (root.querySelector('[data-kp-autosubmit]') || {}).form, after.searchHidden);
+        setHidden(form, after.filterHidden);
+        setLinks(root, before.export, after.export);
+        setLinks(root, before.reset, after.reset);
+
+        // El text que s'està escrivint no es toca
+        if (input && (source === 'history' || document.activeElement !== input)) { input.value = after.q; }
+
+        var perPage = root.querySelector('select[name="per_page"]');
+        if (perPage) { perPage.value = String(after.perPage); }
+
+        root.querySelectorAll('[data-kp-filter-count]').forEach(function (count) {
+            count.textContent = after.filtersActive;
+            count.hidden = after.filtersActive === 0;
+        });
+
+        var status = root.querySelector('[data-kp-status]');
+        if (status) { status.textContent = after.status || ''; }
+
+        list.state = after;
+        list.url = url;
+        paintSwatches();
+
+        if (focused) {
+            var head = column >= 0 ? results.querySelectorAll('thead th')[column] : null;
+            var link = head ? head.querySelector('a') : null;
+
+            if (link) {
+                link.focus({ preventScroll: true });
+            } else {
+                results.setAttribute('tabindex', '-1');
+                results.focus({ preventScroll: true });
+            }
+        }
+
+        if (source === 'link' && results.getBoundingClientRect().top < 0) { results.scrollIntoView(); }
+
+        results.dispatchEvent(new CustomEvent('kpcrudy:loaded', { bubbles: true, detail: { url: url, root: root } }));
+    }
+
+    // source: 'link', 'search', 'filters', 'live' (mentre s'escriu) o 'history' (enrere, endavant)
+    function loadList(list, url, source) {
+        clearTimeout(list.liveTimer);
+        list.liveUrl = null;
+        if (list.abort) { list.abort.abort(); }
+
+        var abort = list.abort = new AbortController();
+        var results = list.root.querySelector('[data-kp-results]');
+        // Filtres diferents que no surten del panell (enrere, un enllaç): cal tornar-lo a pintar
+        var filters = filterParams(url);
+        var panel = source !== 'filters' && filters !== '' && filters !== filterParams(list.url) && filterForm(list.root);
+
+        results.setAttribute('aria-busy', 'true');
+
+        requestPart(url, panel ? 'results,filters' : 'results', abort.signal).then(function (fragment) {
+            if (list.abort !== abort) { return; }
+
+            if (source === 'live' && list.liveEntry) {
+                window.history.replaceState({ kpcrudy: true }, '', url);
+            } else if (source !== 'history' && url !== list.url) {
+                window.history.pushState({ kpcrudy: true }, '', url);
+            }
+            list.liveEntry = source === 'live';
+
+            showResults(list, fragment, url, source);
+            list.abort = null;
+            results.removeAttribute('aria-busy');
+
+            // S'ha continuat escrivint mentre arribava la resposta
+            if (list.liveUrl && list.liveUrl !== list.url) { loadList(list, list.liveUrl, 'live'); }
+        }).catch(function () {
+            // Anul·lada per una petició posterior: aquesta ja s'encarrega de la taula
+            if (list.abort !== abort) { return; }
+            if (url === window.location.href) { window.location.reload(); } else { window.location.assign(url); }
+        });
+    }
+
+    // Opcions dels filtres que no s'han carregat amb la pàgina: es demanen en obrir el panell.
+    // Només s'omplen els desplegables: el que l'usuari ja hagi triat o escrit es manté.
+    function loadFilters(element) {
+        var region = element && element.closest ? element.closest('[data-kp-filters][data-kp-deferred]') : null;
+        var list = region ? ajaxList(region) : null;
+        if (!list) { return; }
+
+        region.removeAttribute('data-kp-deferred');
+        region.setAttribute('aria-busy', 'true');
+
+        requestPart(list.url, 'filters').then(function (fragment) {
+            var form = filterForm(list.root);
+
+            fragment.querySelectorAll('[data-kp-filters] select').forEach(function (source) {
+                var select = form.elements.namedItem(source.name);
+                if (!select || select.tagName !== 'SELECT') { return; }
+
+                var value = select.value;
+                select.innerHTML = source.innerHTML;
+                select.value = value;
+            });
+            region.removeAttribute('aria-busy');
+        }).catch(function () {
+            // La pàgina sencera amb el panell obert
+            var url = new URL(list.url);
+            url.searchParams.set('kp_filters', '1');
+            window.location.assign(url.href);
+        });
+    }
+
+    // En obrir el panell o, si ja era obert (hi ha filtres actius), en acostar-s'hi. Amb
+    // <details> es mira el clic: "toggle" també s'envia en carregar una pàgina amb el panell obert
+    document.addEventListener('show.bs.collapse', function (e) { loadFilters(e.target); });
+    document.addEventListener('click', function (e) {
+        if (e.target.closest('summary')) { loadFilters(e.target); }
+    });
+    ['focusin', 'pointerover'].forEach(function (type) {
+        document.addEventListener(type, function (e) {
+            if (e.target.closest && e.target.closest('[data-kp-deferred] form')) { loadFilters(e.target); }
+        });
+    });
+
+    document.addEventListener('click', function (e) {
+        if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) { return; }
+
+        var link = e.target.closest('[data-kp-results] a[href], [data-kp-filters] a[href]');
+        var list = link && !link.target && !link.hasAttribute('download') ? ajaxList(link) : null;
+        var url = list ? listUrl(link.href) : null;
+        if (!url) { return; }
+
+        e.preventDefault();
+        loadList(list, url, 'link');
+    });
+
+    document.addEventListener('submit', function (e) {
+        var form = e.target;
+        var list = !e.defaultPrevented && form.getAttribute('method') === 'get' ? ajaxList(form) : null;
+        var url = list ? formUrl(form) : null;
+        if (!url) { return; }
+
+        e.preventDefault();
+        loadList(list, url, form.closest('[data-kp-filters]') ? 'filters' : 'search');
+    });
+
+    // Cerca mentre s'escriu (ajaxList(true, ['live' => true])). No hi ha mai més d'una petició
+    // d'aquestes en curs: el servidor no en pot anul·lar cap, i amb taules grans s'acumularien
+    function searchLive(input) {
+        var list = input.matches && input.matches('input[name="q"]') ? ajaxList(input) : null;
+        if (!list || !list.options.live || input !== searchInput(list)) { return; }
+
+        clearTimeout(list.liveTimer);
+        list.liveUrl = null;
+
+        var length = input.value.trim().length;
+        if (length > 0 && length < list.options.minChars) { return; }
+
+        list.liveTimer = setTimeout(function () {
+            var url = formUrl(input.form);
+            if (!url) { return; }
+
+            if (list.abort) {
+                list.liveUrl = url;
+            } else if (input.value.trim() !== list.state.q) {
+                loadList(list, url, 'live');
+            }
+        }, list.options.delay);
+    }
+
+    document.addEventListener('input', function (e) {
+        if (!e.isComposing) { searchLive(e.target); }
+    });
+    document.addEventListener('compositionend', function (e) { searchLive(e.target); });
+
+    window.addEventListener('popstate', function () {
+        document.querySelectorAll('.kpcrudy[data-kp-ajax]').forEach(function (root) {
+            var list = ajaxList(root);
+            var url = window.location.href.split('#')[0];
+            // Un canvi de #ancora també envia popstate
+            if (!list || (url === list.url && !list.abort)) { return; }
+
+            if (listUrl(url)) { loadList(list, url, 'history'); } else { window.location.reload(); }
+        });
+    });
+
+    // L'URL inicial s'ha de recordar abans que canviï
+    function initAjaxLists() {
+        document.querySelectorAll('.kpcrudy[data-kp-ajax]').forEach(ajaxList);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initAjaxLists);
+    } else {
+        initAjaxLists();
+    }
 })();

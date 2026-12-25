@@ -5,6 +5,25 @@ Documentation is in English and Catalan: [README_EN.md](README_EN.md) · [README
 
 ## [Unreleased]
 
+### Added
+
+- **AJAX lists: `ajaxList(bool $enabled = true, array $options = [])`** (off by default; `Config\Kpcrudy::$ajaxList` for every
+  CRUD): search, filters, sorting, pagination and records per page of the list and the trash replace only the table. The
+  browser's URL and history follow; permissions and signed URLs are the same; without JavaScript, or when a request
+  fails, pages load as always. Event `kpcrudy:loaded` after each change. Works in the three themes; a theme with its own
+  older `list.php` keeps loading pages until it has the `data-kp-ajax` marks.
+- **Deferred filter options** with `ajaxList()`: the options that come from the database (relations without `ajax`,
+  `addFilter()` with a closure) are loaded when the filters panel is opened; the page only has the chosen ones.
+- **Search while typing**: option `live` of `ajaxList()` (off by default), with `minChars` (2) and `delay` (400 ms). Enter
+  and the button always work. `Config\Kpcrudy::$ajaxOptions` sets the defaults.
+- Templates `partials/results` (table, bulk actions and pagination, out of `list`) and `fragment`; `describe()` reports
+  `ajaxList`; new text `loadFilters` in every language.
+
+### Changed
+
+- **Total of the list and the export without JOINs** when no condition can use the related or translated tables (no
+  relation in the search, no `where()` closures or conditions on other tables, no `searchCallback()` or own filters).
+
 ### Fixed
 
 - **Range filters**: the *from* and *to* fields have an accessible name each (`aria-label`, e.g. "Date: To") in the three

@@ -29,6 +29,7 @@ Features:
 - Works with a strict **Content-Security-Policy** (CodeIgniter nonces, no inline handlers or `style` attributes), or **without any inline code** (`$assetsMode = 'external'`)
 - **Upload handlers**: store files through your own storage (private disks, S3, your project's service) with `UploadHandler`
 - **Search and filters of your own** (`searchCallback()`, `addFilter()`) for values in other tables
+- **AJAX lists** (`ajaxList()`): search, filters, sorting and pagination without page reloads, and optional search while typing
 - **AJAX search** for relations with thousands of records, **trees** for self-referencing tables, **lists for phones** (column priorities, actions menu, cards)
 - **Translation fallbacks** and translated fields in **CSV import/export**
 - **`Crud::capture()` / `describe()`**: inspect a CRUD's configuration without running it (also from `spark`)
@@ -776,6 +777,7 @@ Each theme's templates are in `src/Views/{theme}`:
 ```
 layout.php          full page ('default' layout)
 list.php            list and trash
+fragment.php        AJAX response of the list (ajaxList())
 form.php            add and edit
 show.php            detail
 import.php          CSV import
@@ -786,6 +788,7 @@ partials/
     filters.php     filter panel
     flash.php       messages
     pagination.php  pagination
+    results.php     table, bulk actions and pagination
 ```
 
 To make your own theme, register its directory in `$themes` and copy into it **only the templates you want to change**: the missing ones are loaded from the parent theme (if any) and, finally, from `bootstrap5`. Inside the templates, `$this` is a `Kpcrudy\Renderer`, with `render()` to include partials, `renderParent()` to extend the parent theme's template, `hidden()` and `attrs()`. The variables each template receives are documented in the header of the `bootstrap5` version.

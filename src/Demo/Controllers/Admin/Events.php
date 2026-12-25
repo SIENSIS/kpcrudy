@@ -105,6 +105,8 @@ class Events extends BaseController
             ->filters(['category_id', 'status', 'audience', 'starts_at', 'price'])
             ->searchFields(['title', 'summary', 'location', 'category_id'])
             ->defaultOrder('starts_at', 'desc')
+            // List without page reloads, and search while typing (Enter and the button also work)
+            ->ajaxList(true, ['live' => true])
             ->beforeInsert(static function (array $data) use ($me, $checker) {
                 $data['created_by'] = $me['id'];
 

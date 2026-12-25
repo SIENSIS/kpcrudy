@@ -82,6 +82,21 @@ class Kpcrudy extends BaseConfig
      */
     public array $perPageOptions = [10, 25, 50, 100];
 
+    /**
+     * Llistats amb AJAX a tots els CRUD: la cerca, els filtres, l'ordre i la paginació només
+     * canvien la taula, i les opcions dels filtres que surten de la base de dades es carreguen
+     * en obrir el panell. Un CRUD ho pot canviar amb ajaxList().
+     */
+    public bool $ajaxList = false;
+
+    /**
+     * Opcions per defecte d'ajaxList(): 'live' (cerca mentre s'escriu, a més d'amb Enter o el
+     * botó), 'minChars' (caràcters mínims) i 'delay' (mil·lisegons sense escriure).
+     *
+     * @var array{live?: bool, minChars?: int, delay?: int}
+     */
+    public array $ajaxOptions = ['live' => false, 'minChars' => 2, 'delay' => 400];
+
     public string $dateFormat     = 'd/m/Y';
     public string $datetimeFormat = 'd/m/Y H:i';
 
