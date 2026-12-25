@@ -5,6 +5,36 @@ Documentation is in English and Catalan: [README_EN.md](README_EN.md) · [README
 
 ## [Unreleased]
 
+Fixes of the security review of 2026-12-25 (ISO/IEC 27001 and ISO/IEC 5055). **Read "Changed" before updating.**
+
+### Changed
+
+- **`afterInsert` and `afterUpdate` run inside the transaction**, as `afterDelete` and `afterRestore` do since 1.5, also in the CSV import: if the hook fails, the change is not saved. An audit log written there missed the change when it failed. For what must happen once the change is final (emails, other services, another connection), use the new `afterCommit()`.
+- **The CSV export quotes every cell** (a spreadsheet that splits by another separator could make a formula from the middle of a text) and its answer is a download sent from a temporary file (`Kpcrudy\CsvDownload`), not a string in memory. `getBody()` still gives the contents.
+- The trash is emptied up to `$emptyTrashMaxRows` (1000) records at a time, and a list with `tree()` of more than `$treeMaxRows` (5000) is shown without the tree.
+- Requires **PHP 8.2** and **CodeIgniter 4.7.7**, the first version without known vulnerabilities, and declares the PHP extensions it uses.
+- The encryption key of CodeIgniter, when it is used instead of `$maskKey`, must have at least 16 bytes.
+
+### Added
+
+- `afterCommit()`.
+- **Changes at the same time**: the edit form warns when somebody else has changed the record since it was opened (`$detectChanges`). A theme with its own older `form.php` does not check it until it has the field `_kp_record`.
+- Event `kpcrudy.denied` when a permission or a signature refuses an operation.
+- `php spark kpcrudy:cleanup`: deletes the files of abandoned imports. They were deleted only when somebody opened an import again.
+- Subresource Integrity for the files of the default layouts (`$integrity`), `$w3Css` (now from jsDelivr, with a fixed version) and `$tailwindCss` for the compiled CSS of the Tailwind theme.
+- In development, warnings in the log when a CRUD has no permissions and when a relation loads more than 1000 options.
+- `SECURITY.md`, `LICENSE`, static analysis (`phpstan.neon.dist`, level 5) and checks in GitHub Actions, started by hand.
+
+### Fixed
+
+- `kpcrudy:maskid` and `kpcrudy:unmaskid` always failed.
+- After a record that could not be deleted (a foreign key), the following ones of the same bulk action were refused too.
+- An array where a text is expected (`action[]=a`, `field[]=a`, `title[0][0]=a`) was an error 500.
+- Bulk actions load the records with one query for each 500, and the order of a tree only with the chosen ones and their ancestors.
+- The error log says the class, the file and the line of the exception.
+
+## [1.6.1] - 2026-12-25
+
 ### Added
 
 - **Header actions on what is filtered**: option `'filtered' => true` of `addHeaderAction()` (and of `addOperation()` with

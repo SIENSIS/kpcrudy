@@ -89,7 +89,7 @@ trait ImportsCsv
     protected function importOperation(): ResponseInterface|string
     {
         if (! $this->importAllowed()) {
-            return $this->redirectToList('danger', lang('Kpcrudy.notAllowed'));
+            return $this->denied('import');
         }
 
         if ($this->request->getGet('template') !== null) {
@@ -320,8 +320,8 @@ trait ImportsCsv
         $mapping = $this->mapImportHeader($csv['header']);
 
         // Importa una fila. Retorna l'acció feta ('insert' o 'update') o un error amb
-        // la línia. Els hooks posteriors (afterInsert...) s'afegeixen a $after i
-        // s'executen només quan la transacció s'ha confirmat, com en el formulari.
+        // la línia. Els hooks afterCommit s'afegeixen a $after i s'executen només quan la
+        // transacció s'ha confirmat, com en el formulari.
         $importRow = function (int $line, array $cells, array &$after) use ($mapping, $mode): array|string {
             $row = $this->prepareImportRow($cells, $mapping, $mode);
 
@@ -672,9 +672,14 @@ trait ImportsCsv
 
         $this->assertInScope((string) $id);
 
-        $after[] = $row['action'] === 'insert'
-            ? fn () => $this->callHook('afterInsert', $id, $data)
-            : fn () => $this->callHook('afterUpdate', $id, $data, $row['record']);
+        // Dins de la transacció, com en el formulari; afterCommit, quan ja és definitiva
+        if ($row['action'] === 'insert') {
+            $this->callHook('afterInsert', $id, $data);
+        } else {
+            $this->callHook('afterUpdate', $id, $data, $row['record']);
+        }
+
+        $after[] = fn () => $this->callHook('afterCommit', $row['action'], $id, $data, $row['record']);
 
         return null;
     }
@@ -983,7 +988,7 @@ trait ImportsCsv
      *
      * @param list<string> $header
      *
-     * @return array{fields: array<int, string>, key: int|null, columns: list<array<string, mixed>>}
+     * @return array{fields: array<int, string>, key: int|null, translations: array<int, array{0: string, 1: string}>, columns: list<array<string, mixed>>}
      */
     protected function mapImportHeader(array $header): array
     {
@@ -1134,10 +1139,24 @@ trait ImportsCsv
 
         session()->remove($this->stateKey() . '_import');
 
-        foreach (new FilesystemIterator($this->importDir()) as $file) {
-            if ($file->isFile() && $file->getExtension() === 'csv' && $file->getMTime() < time() - 3600) {
-                @unlink($file->getPathname());
+        static::purgeImportFiles($this->importDir());
+    }
+
+    /**
+     * Esborra els fitxers de les importacions abandonades fa més d'una hora: en obrir una
+     * importació i amb "php spark kpcrudy:cleanup". Retorna quants n'ha esborrat.
+     */
+    public static function purgeImportFiles(?string $dir = null): int
+    {
+        $dir ??= WRITEPATH . 'uploads/kpcrudy-import';
+        $count = 0;
+
+        foreach (is_dir($dir) ? new FilesystemIterator($dir) : [] as $file) {
+            if ($file->isFile() && $file->getExtension() === 'csv' && $file->getMTime() < time() - 3600 && @unlink($file->getPathname())) {
+                $count++;
             }
         }
+
+        return $count;
     }
 }

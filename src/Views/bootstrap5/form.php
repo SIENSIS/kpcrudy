@@ -29,6 +29,7 @@
 
     <form method="post" action="<?= esc($action, 'attr') ?>"<?= $multipart ? ' enctype="multipart/form-data"' : '' ?>>
         <?= csrf_field() ?>
+        <?php if (($version ?? null) !== null): ?><input type="hidden" name="_kp_record" value="<?= esc($version, 'attr') ?>"><?php endif ?>
         <div class="card">
             <div class="card-body">
                 <?php foreach ($fields as $field): ?>

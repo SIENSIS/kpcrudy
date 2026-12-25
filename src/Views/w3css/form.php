@@ -24,6 +24,7 @@
 
     <form method="post" action="<?= esc($action, 'attr') ?>" class="w3-card w3-white"<?= $multipart ? ' enctype="multipart/form-data"' : '' ?>>
         <?= csrf_field() ?>
+        <?php if (($version ?? null) !== null): ?><input type="hidden" name="_kp_record" value="<?= esc($version, 'attr') ?>"><?php endif ?>
         <div class="w3-container w3-padding-16">
             <?php foreach ($fields as $field): ?>
                 <?= $this->render('partials/field', ['field' => $field]) ?>

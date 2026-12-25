@@ -396,7 +396,7 @@ final class CrudExtensionsTest extends CIUnitTestCase
             ->setTranslations('kx_item_translations', 'item_id', 'locale', ['title'], ['en' => 'English', 'ca' => 'Català'])
             ->exportTranslations()->render()->getBody();
         $this->assertStringContainsString('"Title (English)";"Title (Català)"', $csv);
-        $this->assertStringContainsString('Omega;Hello;Hola', $csv);
+        $this->assertStringContainsString('"Omega";"Hello";"Hola"', $csv);
     }
 
     public function testTranslationFiltersRunBeforeValidationAndStorage(): void

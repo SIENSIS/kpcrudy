@@ -26,7 +26,7 @@ For complete recipes for common cases, see [howto_EN.md](howto_EN.md).
 - [Relations](#relations): `setRelation` (`ajax`), `setRelationNN` (`ajax`)
 - [Translations](#translations): `setTranslations` (`fallbacks`, `attrs`, `filters`), `exportTranslations`, `postedTranslations`
 - [Display callbacks](#display-callbacks): `callbackColumn`, `callbackField`, `callbackExport`
-- [Hooks](#hooks): `beforeInsert`, `afterInsert`, `beforeUpdate`, `afterUpdate`, `beforeDelete`, `afterDelete`, `afterRestore`, `afterWrite`
+- [Hooks](#hooks): `beforeInsert`, `afterInsert`, `beforeUpdate`, `afterUpdate`, `beforeDelete`, `afterDelete`, `afterRestore`, `afterWrite`, `afterCommit`
 - [Upload handlers](#upload-handlers): `UploadHandler`, `UploadRejectedException`, field option `handler`
 - [Actions](#actions): `addAction`, `addHeaderAction`, `addBulkAction`, `recordLabel`
 - [Custom operations](#custom-operations): `addOperation`, `backToList`, `page`
@@ -351,7 +351,7 @@ $crud->addFilter('note', 'Note', fn (BaseBuilder $b, string $text) => $b->whereI
 
 CSV columns, if they must differ from the list columns.
 
-The export requires the `export` and `list` permissions, reads the records in chunks and has a row limit ([`$exportMaxRows`](#global-configuration)): if the filtered list has more rows, the user goes back to the list with a warning asking to filter it. Values starting with `=`, `+`, `-` or `@` (also with leading spaces or line breaks, and their full-width variants) are neutralized with an apostrophe to prevent formula injection.
+The export requires the `export` and `list` permissions, reads the records in chunks and has a row limit ([`$exportMaxRows`](#global-configuration)): if the filtered list has more rows, the user goes back to the list with a warning asking to filter it. Values starting with `=`, `+`, `-` or `@` (also with leading spaces or line breaks, and their full-width variants) are neutralized with an apostrophe to prevent formula injection, and every cell is quoted. The answer is a download (`Kpcrudy\CsvDownload`) sent from a temporary file, so a large export never goes through the memory.
 
 ```php
 $crud->exportColumns(['id', 'name', 'email', 'phone', 'city_id', 'created_at']);
@@ -917,6 +917,12 @@ $crud->afterWrite(function (string $operation, string $id, array $data, ?array $
 });
 ```
 
+### `afterCommit(Closure $callback): static`
+
+*Since 1.7.* `fn (string $operation, string $id, array $data, ?array $old): void`, like `afterWrite()`, but once the change is final. It is the place to send an email, call another service or use another database connection.
+
+The other `after*` hooks run **inside the transaction** (since 1.7 `afterInsert` and `afterUpdate` too, also in the CSV import): if one throws an exception the change is not saved, the user sees the error and the form keeps what was typed. An audit log written there can never miss a change.
+
 ---
 
 ## Upload handlers
@@ -1231,9 +1237,9 @@ If a text matches more than one option (two cities with the same name), the row 
 - In an update, only the columns present in the file that are in the edit form (`editFields()`) are changed, and never the `readonlyFields`. Inserts use the import fields (`fields`).
 - When adding, the fields not present take the value from `setDefault()` or from the database.
 
-While the preview is shown, the file is stored in `writable/uploads/kpcrudy-import/` with a random name, private permissions (`0600`) and tied to the user's session. It is deleted when importing, when uploading another one, when going back to the upload page or, if abandoned, after one hour. In the preview, the values of [sensitive fields](#columns-and-fields) are masked.
+While the preview is shown, the file is stored in `writable/uploads/kpcrudy-import/` with a random name, private permissions (`0600`) and tied to the user's session. It is deleted when importing, when uploading another one, when going back to the upload page or, if abandoned, after one hour: the next time somebody opens an import, or with `php spark kpcrudy:cleanup` in a scheduled task. In the preview, the values of [sensitive fields](#columns-and-fields) are masked.
 
-When importing, the **hooks** (`beforeInsert`, `afterInsert`, `beforeUpdate`, `afterUpdate`) run as if the form were saved, and the N-N relations present in the file are rewritten. The after-hooks (`afterInsert`, `afterUpdate`) only run once the transaction has been committed; with *import nothing* if there are errors, only if the whole import succeeds. The preview does not run the hooks or detect duplicates within the same file (two rows with the same email): those errors show up when importing.
+When importing, the **hooks** (`beforeInsert`, `afterInsert`, `beforeUpdate`, `afterUpdate`) run as if the form were saved, and the N-N relations present in the file are rewritten. The after-hooks run inside the transaction of the row (or of the whole file, with *import nothing* if there are errors) and `afterCommit` once it is final. The preview does not run the hooks or detect duplicates within the same file (two rows with the same email): those errors show up when importing.
 
 **Translated fields** (since 1.1): the [`setTranslations()`](#translations) fields of the add form (or of `fields`) are imported with **one column per language**, named `field:locale` (`title:ca`), `Label (Language)` (`Title (Català)`) or `Label (CODE)` (`Title (CA)`). They go through the [`filters`](#filters-of-translated-fields) (since 1.4) and are validated like in the form (required languages, `rules`) and saved in the same transaction as the row; when updating, the languages and fields that are not in the file keep their value. If the file has no translation column, translations are not touched. The template (`base/import?template=1`) includes these columns.
 
@@ -2390,6 +2396,9 @@ class Kpcrudy extends \Kpcrudy\Config\Kpcrudy
 | `string $csvDelimiter` | `';'` | CSV delimiter (`;` is read correctly by Excel in Catalan and Spanish) |
 | `bool $csvBom` | `true` | Add the UTF-8 BOM so that Excel detects accented characters |
 | `int $exportMaxRows` | `100000` | Maximum rows of a CSV export (`0` = no limit). If the filtered list has more, the user is asked to filter it |
+| `int $emptyTrashMaxRows` | `1000` | *Since 1.7.* Records looked at each time the trash is emptied; if there are more, the user is told and empties it again |
+| `int $treeMaxRows` | `5000` | *Since 1.7.* With more records, a list with `tree()` is shown without the tree (`0` = no limit) |
+| `bool $detectChanges` | `true` | *Since 1.7.* The edit form warns when somebody else has changed the record since it was opened; saving again keeps the user's values. It needs the hidden field `_kp_record` of `form.php`: an older template of your own does not check it |
 | `bool $checkRoutes` | `true` | In development, check that no project route conflicts with those of `Crud::routes()` (see [`Crud::checkRoutes()`](#crudcheckroutes-void-static)). Disable it only if you have a route that replaces a CRUD operation on purpose |
 | `bool $csrfProtection` | `true` | Verify the CSRF token of the CRUD's POST requests when CodeIgniter's `csrf` filter (or a subclass of `CodeIgniter\Filters\CSRF`) is not active for the request. Disable it only if the project protects requests in another way |
 | `?string $permissionResolver` | `null` | Class that decides the permissions of every CRUD; it must implement [`Kpcrudy\PermissionResolver`](#central-permissions). `null` = no resolver: only each CRUD's `setPermission()` rules count |
@@ -2412,6 +2421,9 @@ class Kpcrudy extends \Kpcrudy\Config\Kpcrudy
 | `string $bootstrapCss` | Bootstrap 5.3.3 (jsDelivr) | CSS loaded by the `default` layout |
 | `string $bootstrapJs` | Bootstrap 5.3.3 (jsDelivr) | JS loaded by the `default` layout |
 | `string $iconsCss` | Bootstrap Icons 1.11.3 (jsDelivr) | Icons loaded by the `default` layout |
+| `string $w3Css` | W3.CSS 4.1.0 (jsDelivr) | CSS of the `w3css` theme |
+| `string $tailwindCss` | `''` | *Since 1.7.* Your compiled CSS for the `tailwind` theme; empty loads the Play CDN, only for testing |
+| `array $integrity` | the files above | *Since 1.7.* URL => hash (Subresource Integrity) of the files loaded from other servers. If you change one of the URLs, add its hash |
 
 With `$inferRules` enabled, these rules are inferred (only for fields without their own rules):
 

@@ -2,7 +2,7 @@
 
 **English** · [Català](README_CA.md)
 
-Automatic CRUD generator for **CodeIgniter 4** (4.4 or later, PHP 8.1+), in the style of GroceryCRUD.
+Automatic CRUD generator for **CodeIgniter 4** (4.7.7 or later, PHP 8.2+), in the style of GroceryCRUD.
 
 You create an instance, tell it the table (or the model) and what you want to show, and the library takes care of all the interaction with the user. All you need is a route and a controller method.
 
@@ -569,6 +569,9 @@ $crud->afterRestore(fn (string $id, array $row) => null);
 
 // After any write (form, bulk actions, import): e.g. clear a cache or keep an audit log
 $crud->afterWrite(fn (string $operation, string $id, array $data, ?array $old) => cache()->delete('clients'));
+
+// The same, once it is final: the other after* hooks run inside the transaction (if one fails, nothing is saved)
+$crud->afterCommit(fn (string $operation, string $id, array $data, ?array $old) => service('queue')->push('clients', $id));
 ```
 
 The `before*` hooks can return an array (new data), `null` (no changes), a string (error message) or `false` (cancel).
@@ -840,8 +843,10 @@ If there is no kpcrudy translation for the locale, CodeIgniter tries the locale 
 - **Signed URLs** (`requireSignature()`, `Crud::signUrl()`): the signature is an HMAC with a server key and covers the path (operation and id) and the expiry, so a link cannot be extended or pointed at another record; the domain and port are not covered. In a CRUD the parameters (`?q=`, `?page=`) stay free, so what the visitor can see must be limited with `where()`. Custom routes are strict: `Crud::checkSignature()` only accepts (unless `allowFreeQuery` is set) URLs signed as a whole with `signUrl()` or `signedUrl()`, never the ones a CRUD signs while browsing. Anyone with the link can open it until it expires; the only way to revoke it earlier is to change the key. See "Signed URLs" in [docs/functions_EN.md](docs/functions_EN.md) and [kpcrudy:signurl / kpcrudy:checkurl](docs/commands_EN.md#kpcrudysignurl).
 - URLs (`url` fields and action URLs returned by closures) are only used if they are relative or `http`, `https`, `mailto` or `tel`; links with `target` get `rel="noopener noreferrer"`.
 - Uploaded files are validated by extension (the real and the declared one), MIME type (images) and size, and are saved with a random name. When they are replaced or deleted, only files inside the field's upload directory are deleted.
-- The CSV export neutralizes values starting with `=`, `+`, `-` or `@` (also with leading spaces or line breaks, and their full-width variants) to prevent formula injection. It has a row limit (`$exportMaxRows`) and reads the records in chunks.
-- The temporary import file is private and is deleted when the user goes back to the upload page or after one hour.
+- The CSV export neutralizes values starting with `=`, `+`, `-` or `@` (also with leading spaces or line breaks, and their full-width variants) to prevent formula injection, and quotes every cell. It has a row limit (`$exportMaxRows`) and reads the records in chunks.
+- The temporary import file is private and is deleted when the user goes back to the upload page or after one hour (`php spark kpcrudy:cleanup` in a scheduled task; otherwise, when an import is opened again).
+- **Refusals** (permission, signature) trigger the event `kpcrudy.denied` (`resource`, `operation`, `record_id`, `reason`: `permission`, `signature` or `expired`), to write them in your security log.
+- **Open by default**: without a permission resolver, `setPermission()` or `$denyByDefault = true`, whoever reaches the route can do everything (in development, the log says so), and upload fields are stored in a public folder unless you change `$uploadPath` or the upload handler.
 - Outside `production`, database errors are shown in the message; in production they are only logged.
 - The templates work with a strict Content-Security-Policy (nonces on `<script>` and `<style>`, no inline handlers or `style` attributes), so you can enable CodeIgniter's CSP.
 - A custom operation (`addOperation()`) goes through the same checks as the built-in ones: method, CSRF, masked id, `where()`, permissions (its `permission`, by default its key), `visible` and signatures.

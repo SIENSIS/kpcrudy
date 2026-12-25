@@ -63,6 +63,9 @@ Vagrantfile
 /writable/debugbar/*
 !/writable/debugbar/index.html
 
+# Key made when none is configured
+/writable/kpcrudy/
+
 php_errors.log
 
 #-------------------------

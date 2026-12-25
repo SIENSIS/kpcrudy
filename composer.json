@@ -3,10 +3,20 @@
     "description": "Generador automàtic de CRUD per a CodeIgniter 4",
     "type": "library",
     "license": "MIT",
-    "keywords": ["codeigniter", "codeigniter4", "crud", "admin", "grocerycrud"],
+    "keywords": [
+        "codeigniter",
+        "codeigniter4",
+        "crud",
+        "admin",
+        "grocerycrud"
+    ],
     "require": {
-        "php": "^8.1",
-        "codeigniter4/framework": "^4.4"
+        "php": "^8.2",
+        "ext-fileinfo": "*",
+        "ext-json": "*",
+        "ext-mbstring": "*",
+        "ext-openssl": "*",
+        "codeigniter4/framework": "^4.7.7"
     },
     "autoload": {
         "psr-4": {
@@ -14,7 +24,9 @@
         }
     },
     "archive": {
-        "exclude": ["/demo"]
+        "exclude": [
+            "/demo"
+        ]
     },
     "minimum-stability": "stable"
 }

@@ -2,7 +2,7 @@
 
 **English** · [Català](commands_CA.md)
 
-The library adds seven `spark` commands to the **Kpcrudy** group. Run them from the root of the CodeIgniter project, like any other command (`php spark ...`). Their messages are in English, like the rest of CodeIgniter's commands.
+The library adds eight `spark` commands to the **Kpcrudy** group. Run them from the root of the CodeIgniter project, like any other command (`php spark ...`). Their messages are in English, like the rest of CodeIgniter's commands.
 
 The outputs in this document are real, taken from the [demo](../demo/README_EN.md) project (`http://localhost:8080`), except those of `kpcrudy:publish`, which were taken from a test project (in the demo it would create files). The first line CodeIgniter always prints (`CodeIgniter v4.x.x Command Line Tool - Server Time: ...`) has been left out. Masked codes, signatures and dates change with every installation and every run.
 
@@ -37,6 +37,7 @@ The equivalent functions (`maskIds()`, `Crud::maskId()`, `requireSignature()`, `
 | `kpcrudy:demo <action>` | Installs (`install`), checks (`status`), resets (`reset`) or removes (`uninstall`) the demo | `php spark kpcrudy:demo status` |
 | `kpcrudy:maskid <context> <id>...` | Shows the masked code of one or more ids (`maskIds()`) | `php spark kpcrudy:maskid invoices 5 6` |
 | `kpcrudy:unmaskid <context> <code>...` | Shows the real id of one or more masked codes | `php spark kpcrudy:unmaskid invoices aNiPDZ8eyg3JeFxXeA` |
+| `kpcrudy:cleanup` | Deletes the files of abandoned CSV imports | `php spark kpcrudy:cleanup` |
 | `kpcrudy:signurl <url>` | Signs a URL, with or without an expiry | `php spark kpcrudy:signurl shared/agenda --ttl 604800 --free-query` |
 | `kpcrudy:checkurl <url>` | Tells whether a signed URL is valid, has expired or has been modified | `php spark kpcrudy:checkurl "http://.../shared/agenda?kp_exp=...&kp_sig=..."` |
 | `kpcrudy:publish <config\|theme\|lang\|assets> [name]` | Copies the configuration (`app/Config/Kpcrudy.php`), a theme (`app/Views/kpcrudy/...`), the texts of a language (`app/Language/...`) or, since 1.1, the CSS and JavaScript files (`assets`) into the project | `php spark kpcrudy:publish theme w3css --as intranet` |
@@ -1063,3 +1064,17 @@ Valid until 2026-11-02 13:16:11.
    ```
 
 When you update the library, these files are not touched, and the options and texts you deleted take the library's new values.
+
+---
+
+## kpcrudy:cleanup
+
+*Since 1.7.* Deletes the files of the CSV imports abandoned more than an hour ago (`writable/uploads/kpcrudy-import/`). Without it they are deleted the next time somebody opens an import, so run it in a scheduled task if the files may have personal data:
+
+```bash
+php spark kpcrudy:cleanup
+```
+
+```
+3 files deleted.
+```

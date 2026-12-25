@@ -26,7 +26,7 @@ Per a receptes completes de casos habituals, vegeu [howto_CA.md](howto_CA.md).
 - [Relacions](#relacions): `setRelation` (`ajax`), `setRelationNN` (`ajax`)
 - [Traduccions](#traduccions): `setTranslations` (`fallbacks`, `attrs`, `filters`), `exportTranslations`, `postedTranslations`
 - [Callbacks de presentació](#callbacks-de-presentació): `callbackColumn`, `callbackField`, `callbackExport`
-- [Hooks](#hooks): `beforeInsert`, `afterInsert`, `beforeUpdate`, `afterUpdate`, `beforeDelete`, `afterDelete`, `afterRestore`, `afterWrite`
+- [Hooks](#hooks): `beforeInsert`, `afterInsert`, `beforeUpdate`, `afterUpdate`, `beforeDelete`, `afterDelete`, `afterRestore`, `afterWrite`, `afterCommit`
 - [Gestors de fitxers](#gestors-de-fitxers): `UploadHandler`, `UploadRejectedException`, opció `handler` del camp
 - [Accions](#accions): `addAction`, `addHeaderAction`, `addBulkAction`, `recordLabel`
 - [Operacions pròpies](#operacions-pròpies): `addOperation`, `backToList`, `page`
@@ -351,7 +351,7 @@ $crud->addFilter('note', 'Nota', fn (BaseBuilder $b, string $text) => $b->whereI
 
 Columnes del CSV, si han de ser diferents de les del llistat.
 
-L'exportació necessita els permisos `export` i `list`, llegeix els registres per blocs i té un límit de files ([`$exportMaxRows`](#configuració-global)): si el llistat filtrat en té més, es torna al llistat amb un avís perquè l'usuari el filtri. Els valors que comencen per `=`, `+`, `-` o `@` (també amb espais o salts de línia al davant, i les variants d'amplada completa) es neutralitzen amb un apòstrof per evitar la injecció de fórmules.
+L'exportació necessita els permisos `export` i `list`, llegeix els registres per blocs i té un límit de files ([`$exportMaxRows`](#configuració-global)): si el llistat filtrat en té més, es torna al llistat amb un avís perquè l'usuari el filtri. Els valors que comencen per `=`, `+`, `-` o `@` (també amb espais o salts de línia al davant, i les variants d'amplada completa) es neutralitzen amb un apòstrof per evitar la injecció de fórmules. Totes les cel·les van entre cometes. La resposta és una descàrrega (`Kpcrudy\CsvDownload`) des d'un fitxer temporal: una exportació gran no passa mai sencera per la memòria.
 
 ```php
 $crud->exportColumns(['id', 'name', 'email', 'phone', 'city_id', 'created_at']);
@@ -917,6 +917,12 @@ $crud->afterWrite(function (string $operation, string $id, array $data, ?array $
 });
 ```
 
+### `afterCommit(Closure $callback): static`
+
+*Des de la 1.7.* `fn (string $operation, string $id, array $data, ?array $old): void`, com `afterWrite()`, però quan el canvi ja és definitiu. És el lloc per enviar un correu, cridar un altre servei o fer servir una altra connexió a la base de dades.
+
+Els altres hooks `after*` s'executen **dins de la transacció** (des de la 1.7, també `afterInsert` i `afterUpdate`, i a la importació CSV): si un llança una excepció, el canvi no es desa, l'usuari veu l'error i el formulari conserva el que havia escrit. Un registre d'auditoria escrit allà no es pot deixar mai cap canvi.
+
 ---
 
 ## Gestors de fitxers
@@ -1231,9 +1237,9 @@ Si un text coincideix amb més d'una opció (dues ciutats amb el mateix nom), la
 - En una actualització, només es canvien les columnes que hi ha al fitxer i que són al formulari d'edició (`editFields()`), i mai els `readonlyFields`. A l'alta es fan servir els camps d'importació (`fields`).
 - A l'alta, els camps que no hi són agafen el valor de `setDefault()` o el de la base de dades.
 
-Mentre es mostra la previsualització, el fitxer es guarda a `writable/uploads/kpcrudy-import/` amb un nom aleatori, permisos privats (`0600`) i lligat a la sessió de l'usuari. S'esborra en importar, en pujar-ne un altre, en tornar a la pàgina de pujada o, si s'abandona, al cap d'una hora. A la previsualització, els valors dels [camps secrets](#columnes-i-camps) surten emmascarats.
+Mentre es mostra la previsualització, el fitxer es guarda a `writable/uploads/kpcrudy-import/` amb un nom aleatori, permisos privats (`0600`) i lligat a la sessió de l'usuari. S'esborra en importar, en pujar-ne un altre, en tornar a la pàgina de pujada o, si s'abandona, al cap d'una hora: la propera vegada que algú obre una importació, o amb `php spark kpcrudy:cleanup` en una tasca programada. A la previsualització, els valors dels [camps secrets](#columnes-i-camps) surten emmascarats.
 
-En importar, s'executen els **hooks** (`beforeInsert`, `afterInsert`, `beforeUpdate`, `afterUpdate`) com si es desés el formulari, i es reescriuen les relacions N-N que hi hagi al fitxer. Els hooks posteriors (`afterInsert`, `afterUpdate`) s'executen només quan la transacció s'ha confirmat; amb *no importar res* si hi ha errors, només si tota la importació ha anat bé. La previsualització no executa els hooks ni detecta duplicats dins del mateix fitxer (dues files amb el mateix email): aquests errors surten en importar.
+En importar, s'executen els **hooks** (`beforeInsert`, `afterInsert`, `beforeUpdate`, `afterUpdate`) com si es desés el formulari, i es reescriuen les relacions N-N que hi hagi al fitxer. Els hooks posteriors s'executen dins de la transacció de la fila (o de tot el fitxer, amb *no importar res* si hi ha errors) i `afterCommit`, quan ja és definitiva. La previsualització no executa els hooks ni detecta duplicats dins del mateix fitxer (dues files amb el mateix email): aquests errors surten en importar.
 
 **Camps traduïts** (des de la 1.1): els camps de [`setTranslations()`](#traduccions) del formulari d'alta (o de `fields`) s'importen amb **una columna per idioma**, amb el nom `camp:idioma` (`title:ca`), `Etiqueta (Idioma)` (`Títol (Català)`) o `Etiqueta (CODI)` (`Títol (CA)`). Passen pels [`filters`](#filtres-dels-camps-traduïts) (des de la 1.4) i es validen com al formulari (idiomes obligatoris, `rules`) i es desen a la mateixa transacció que la fila; en una actualització, els idiomes i camps que no són al fitxer conserven el valor. Si el fitxer no té cap columna de traducció, no es toquen. La plantilla (`base/import?template=1`) inclou aquestes columnes.
 
@@ -2390,6 +2396,9 @@ class Kpcrudy extends \Kpcrudy\Config\Kpcrudy
 | `string $csvDelimiter` | `';'` | Separador del CSV (`;` el llegeix bé l'Excel en català i castellà) |
 | `bool $csvBom` | `true` | Afegir el BOM UTF-8 perquè l'Excel detecti els accents |
 | `int $exportMaxRows` | `100000` | Files màximes d'una exportació CSV (`0` = sense límit). Si el llistat filtrat en té més, es demana a l'usuari que el filtri |
+| `int $emptyTrashMaxRows` | `1000` | *Des de la 1.7.* Registres que es miren cada vegada que es buida la paperera; si n'hi ha més, es diu a l'usuari i la torna a buidar |
+| `int $treeMaxRows` | `5000` | *Des de la 1.7.* Amb més registres, un llistat amb `tree()` surt sense l'arbre (`0` = sense límit) |
+| `bool $detectChanges` | `true` | *Des de la 1.7.* El formulari d'edició avisa si algú altre ha canviat el registre des que es va obrir; en tornar a desar es queden els valors de l'usuari. Necessita el camp ocult `_kp_record` de `form.php`: una plantilla pròpia més antiga no ho comprova |
 | `bool $checkRoutes` | `true` | En desenvolupament, comprovar que cap ruta del projecte xoqui amb les de `Crud::routes()` (vegeu [`Crud::checkRoutes()`](#crudcheckroutes-void-estàtica)). Desactiva-ho només si tens una ruta que substitueix una operació del CRUD a propòsit |
 | `bool $csrfProtection` | `true` | Verificar el token CSRF de les peticions POST del CRUD quan el filtre `csrf` de CodeIgniter (o una subclasse de `CodeIgniter\Filters\CSRF`) no està actiu per a la petició. Desactiva-ho només si el projecte protegeix les peticions d'una altra manera |
 | `?string $permissionResolver` | `null` | Classe que decideix els permisos de tots els CRUD; ha d'implementar [`Kpcrudy\PermissionResolver`](#permisos-centralitzats). `null` = cap resolutor: només compten les regles de `setPermission()` de cada CRUD |
@@ -2412,6 +2421,9 @@ class Kpcrudy extends \Kpcrudy\Config\Kpcrudy
 | `string $bootstrapCss` | Bootstrap 5.3.3 (jsDelivr) | CSS que carrega el layout `default` |
 | `string $bootstrapJs` | Bootstrap 5.3.3 (jsDelivr) | JS que carrega el layout `default` |
 | `string $iconsCss` | Bootstrap Icons 1.11.3 (jsDelivr) | Icones que carrega el layout `default` |
+| `string $w3Css` | W3.CSS 4.1.0 (jsDelivr) | CSS del tema `w3css` |
+| `string $tailwindCss` | `''` | *Des de la 1.7.* El CSS compilat per al tema `tailwind`; buit carrega el Play CDN, només per provar |
+| `array $integrity` | els fitxers d'aquí dalt | *Des de la 1.7.* URL => resum (Subresource Integrity) dels fitxers d'altres servidors. Si canvies una de les URL, afegeix-hi el resum |
 
 Amb `$inferRules` activat, es dedueixen aquestes regles (només als camps sense regles pròpies):
 

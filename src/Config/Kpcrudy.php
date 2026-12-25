@@ -135,6 +135,24 @@ class Kpcrudy extends BaseConfig
     public int $exportMaxRows = 100000;
 
     /**
+     * Registres que es miren com a màxim cada vegada que es buida la paperera: si n'hi ha més, es
+     * diu i es pot tornar a buidar.
+     */
+    public int $emptyTrashMaxRows = 1000;
+
+    /**
+     * Registres d'un llistat amb tree(): amb més, surt sense l'arbre (0 = sense límit). L'arbre es
+     * calcula amb l'id i el pare de tots.
+     */
+    public int $treeMaxRows = 5000;
+
+    /**
+     * Avisa si algú altre ha canviat el registre mentre s'editava. Necessita el camp ocult
+     * _kp_record del formulari (un tema propi sense ell no ho comprova).
+     */
+    public bool $detectChanges = true;
+
+    /**
      * Verifica el token CSRF de les peticions POST del CRUD quan el filtre
      * 'csrf' de CodeIgniter no està actiu per a la ruta. Desactiva-ho només
      * si el projecte protegeix les peticions d'una altra manera.
@@ -263,4 +281,24 @@ class Kpcrudy extends BaseConfig
     public string $bootstrapCss = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css';
     public string $bootstrapJs  = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js';
     public string $iconsCss     = 'https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css';
+
+    /**
+     * Fitxers dels temes w3css i tailwind. $tailwindCss buit: el "Play CDN" de Tailwind, que genera
+     * el CSS al navegador i només és per provar; en producció, compila el CSS i posa'n la URL.
+     */
+    public string $w3Css       = 'https://cdn.jsdelivr.net/npm/w3-css@4.1.0/w3.css';
+    public string $tailwindCss = '';
+
+    /**
+     * Resum (Subresource Integrity) dels fitxers d'altres servidors: el navegador refusa el que no
+     * hi coincideix. Si canvies una de les URL d'aquí dalt, afegeix-hi el seu.
+     *
+     * @var array<string, string> URL => resum
+     */
+    public array $integrity = [
+        'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css' => 'sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH',
+        'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js' => 'sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz',
+        'https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css' => 'sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+',
+        'https://cdn.jsdelivr.net/npm/w3-css@4.1.0/w3.css' => 'sha384-ulJRlCv+wLM3GCuC2UMiWfLyFgXNFWwhCmrkV2tkbU3wcKPW8t9SKRaJdPKBU+Nd',
+    ];
 }

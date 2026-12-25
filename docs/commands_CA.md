@@ -37,6 +37,7 @@ La descripció de les funcions equivalents (`maskIds()`, `Crud::maskId()`, `requ
 | `kpcrudy:demo <acció>` | Instal·la (`install`), consulta (`status`), reinicia (`reset`) o treu (`uninstall`) la demo | `php spark kpcrudy:demo status` |
 | `kpcrudy:maskid <context> <id>...` | Mostra el codi emmascarat d'un o més ids (`maskIds()`) | `php spark kpcrudy:maskid invoices 5 6` |
 | `kpcrudy:unmaskid <context> <codi>...` | Mostra l'id real d'un o més codis emmascarats | `php spark kpcrudy:unmaskid invoices aNiPDZ8eyg3JeFxXeA` |
+| `kpcrudy:cleanup` | Esborra els fitxers de les importacions CSV abandonades | `php spark kpcrudy:cleanup` |
 | `kpcrudy:signurl <url>` | Signa una URL, amb caducitat o sense | `php spark kpcrudy:signurl shared/agenda --ttl 604800 --free-query` |
 | `kpcrudy:checkurl <url>` | Diu si una URL signada és vàlida, si ha caducat o si s'ha modificat | `php spark kpcrudy:checkurl "http://.../shared/agenda?kp_exp=...&kp_sig=..."` |
 | `kpcrudy:publish <config\|theme\|lang\|assets> [nom]` | Copia al projecte la configuració (`app/Config/Kpcrudy.php`), un tema (`app/Views/kpcrudy/...`), els textos d'un idioma (`app/Language/...`) o, des de la 1.1, els fitxers CSS i JavaScript (`assets`) | `php spark kpcrudy:publish theme w3css --as intranet` |
@@ -1063,3 +1064,17 @@ Valid until 2026-11-02 13:16:11.
    ```
 
 En actualitzar la llibreria, aquests fitxers no es toquen, i les opcions i els textos que hagis esborrat agafen els valors nous de la llibreria.
+
+---
+
+## kpcrudy:cleanup
+
+*Des de la 1.7.* Esborra els fitxers de les importacions CSV abandonades fa més d'una hora (`writable/uploads/kpcrudy-import/`). Sense aquesta ordre s'esborren la propera vegada que algú obre una importació: posa-la en una tasca programada si els fitxers poden tenir dades personals.
+
+```bash
+php spark kpcrudy:cleanup
+```
+
+```
+3 files deleted.
+```

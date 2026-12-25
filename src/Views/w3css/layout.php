@@ -14,8 +14,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= esc($title) ?></title>
-    <link rel="stylesheet"<?= $this->nonce('style') ?> href="https://www.w3schools.com/w3css/4/w3.css">
-    <link rel="stylesheet"<?= $this->nonce('style') ?> href="<?= esc($config->iconsCss, 'attr') ?>">
+    <?= $this->external($config->w3Css) ?>
+    <?= $this->external($config->iconsCss) ?>
 </head>
 <body class="w3-light-grey">
     <main class="w3-container w3-padding-24">

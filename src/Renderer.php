@@ -53,8 +53,8 @@ class Renderer
 
         $css = str_ends_with($file, '.css');
 
-        if (($this->config?->assetsMode ?? 'inline') === 'external') {
-            $base = (string) ($this->config?->assetsUrl ?? 'assets/kpcrudy');
+        if ($this->config?->assetsMode === 'external') {
+            $base = $this->config->assetsUrl;
             $base = preg_match('#^(https?:)?//|^/#', $base) === 1 ? $base : base_url($base);
             $url  = rtrim($base, '/') . '/' . $file . '?v=' . substr((string) md5_file($source), 0, 10);
 
@@ -68,6 +68,19 @@ class Renderer
         return $css
             ? '<style' . $this->nonce('style') . ">\n" . $content . '</style>'
             : '<script' . $this->nonce() . ">\n" . $content . '</script>';
+    }
+
+    /**
+     * Full d'estils o script d'una URL, amb el nonce i el resum d'integritat si se'n sap.
+     */
+    public function external(string $url, string $type = 'style'): string
+    {
+        $hash  = $this->config?->integrity[$url] ?? '';
+        $extra = $this->nonce($type) . ($hash === '' ? '' : ' integrity="' . esc($hash, 'attr') . '" crossorigin="anonymous"');
+
+        return $type === 'style'
+            ? '<link rel="stylesheet"' . $extra . ' href="' . esc($url, 'attr') . '">'
+            : '<script' . $extra . ' src="' . esc($url, 'attr') . '"></script>';
     }
 
     /**

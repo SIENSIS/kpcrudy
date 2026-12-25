@@ -9,6 +9,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\BaseConnection;
+use CodeIgniter\Events\Events;
 use CodeIgniter\Exceptions\PageNotFoundException;
 use CodeIgniter\Filters\CSRF;
 use CodeIgniter\HTTP\Files\UploadedFile;
@@ -777,21 +778,31 @@ class Crud
     }
 
     /**
-     * Ordre d'arbre de tots els registres del llistat (dins l'abast): [id => nivell].
+     * Ordre d'arbre de tots els registres del llistat (dins l'abast): [id => nivell]. Null si n'hi
+     * ha més de Config\Kpcrudy::$treeMaxRows: el llistat surt sense l'arbre.
      *
-     * @return array<string, int>
+     * @return array<string, int>|null
      */
-    protected function treeIds(bool $trash): array
+    protected function treeIds(bool $trash): ?array
     {
         $field   = $this->tree['parent'];
         $builder = $this->baseBuilder($trash)->select("{$this->table}.{$this->primaryKey} AS kp_id, {$this->table}.{$field} AS kp_parent");
         $sort    = $this->tree['order'] !== null && isset($this->meta[$this->tree['order']]) ? $this->tree['order'] : $this->primaryKey;
         $builder->orderBy("{$this->table}.{$sort}", 'asc')->orderBy("{$this->table}.{$this->primaryKey}", 'asc');
 
+        $max  = $this->config->treeMaxRows;
+        $rows = $builder->get($max > 0 ? $max + 1 : null)->getResultArray();
+
+        if ($max > 0 && count($rows) > $max) {
+            log_message('warning', '[kpcrudy] "{table}" has more than {max} rows: its list is shown without the tree (Config\Kpcrudy::$treeMaxRows).', ['table' => $this->table, 'max' => $max]);
+
+            return null;
+        }
+
         $nodes = array_map(static fn (array $row): array => [
             'id'     => (string) $row['kp_id'],
             'parent' => $row['kp_parent'] === null ? null : (string) $row['kp_parent'],
-        ], $builder->get()->getResultArray());
+        ], $rows);
 
         return $this->treeOrder($nodes);
     }
@@ -1410,6 +1421,18 @@ class Crud
     public function afterWrite(Closure $callback): static
     {
         return $this->setHook('afterWrite', $callback);
+    }
+
+    /**
+     * Quan l'escriptura ja és definitiva: per avisar algú, cridar un altre servei o fer servir una
+     * altra connexió. Els altres hooks after* s'executen dins de la transacció: si un falla, el
+     * canvi no es desa.
+     *
+     * fn (string $operation, string $id, array $data, ?array $old): void (com afterWrite())
+     */
+    public function afterCommit(Closure $callback): static
+    {
+        return $this->setHook('afterCommit', $callback);
     }
 
     protected function setHook(string $name, Closure $callback): static
@@ -2395,6 +2418,8 @@ class Crud
             $this->signExpires = $this->signer()->expires($this->request);
             $this->signAllowed = in_array($operation, ['list', 'trash'], true);
         } elseif ($this->signatureRequired($operation)) {
+            $this->reportDenied($operation, null, $status === UrlSigner::EXPIRED ? 'expired' : 'signature');
+
             throw PageNotFoundException::forPageNotFound(lang($status === UrlSigner::EXPIRED ? 'Kpcrudy.linkExpired' : 'Kpcrudy.linkInvalid'));
         } else {
             $this->signExpires = $this->signTtl === null ? null : time() + $this->signTtl;
@@ -2494,6 +2519,10 @@ class Crud
         $this->boot();
         [$operation, $id] = $this->resolveOperation();
 
+        if (ENVIRONMENT === 'development' && ! $this->config->denyByDefault && $this->config->permissionResolver === null && ! $this->resolverResolved && $this->permissions === []) {
+            log_message('warning', '[kpcrudy] "{resource}" has no permissions: whoever reaches the route can do everything. Use a permission resolver, setPermission() or $denyByDefault.', ['resource' => $this->getResource()]);
+        }
+
         // Amb els identificadors emmascarats, un codi que no és vàlid no coincideix amb cap registre
         if ($id !== null) {
             $id = $this->decodeId($id) ?? '';
@@ -2522,6 +2551,7 @@ class Crud
             'lookup'     => $this->lookupOperation(),
             'export'     => $this->exportOperation(),
             'import'     => $this->importOperation(),
+            default      => throw PageNotFoundException::forPageNotFound(),
             'bulk'       => $this->bulkOperation(),
         };
     }
@@ -3159,7 +3189,7 @@ class Crud
         }
 
         if (! $this->can($mode, $record)) {
-            return $this->redirectToList('danger', lang('Kpcrudy.notAllowed'));
+            return $this->denied($mode, $record);
         }
 
         $fields    = $mode === 'add' ? $this->addFieldList() : $this->editFieldList();
@@ -3188,6 +3218,7 @@ class Crud
             'multipart' => $this->hasUploads($fields),
             'errors'    => $errors,
             'formError' => $formError,
+            'version'   => $record === null ? null : $this->recordVersion($record, $fields),
         ], $title);
     }
 
@@ -3200,7 +3231,7 @@ class Crud
         }
 
         if (! $this->can('show', $record)) {
-            return $this->redirectToList('danger', lang('Kpcrudy.notAllowed'));
+            return $this->denied('show', $record);
         }
 
         $items = [];
@@ -3235,7 +3266,7 @@ class Crud
         }
 
         if (! $this->can('delete', $record)) {
-            return $this->redirectToList('danger', lang('Kpcrudy.notAllowed'));
+            return $this->denied('delete', $record);
         }
 
         $result = $this->deleteRecord((string) $record[$this->primaryKey], $record, false);
@@ -3260,7 +3291,7 @@ class Crud
         }
 
         if (! $this->can('restore', $record)) {
-            return $this->redirectToList('danger', lang('Kpcrudy.notAllowed'));
+            return $this->denied('restore', $record);
         }
 
         $result = $this->restoreRecord((string) $record[$this->primaryKey], $record);
@@ -3285,7 +3316,7 @@ class Crud
         }
 
         if (! $this->can('purge', $record)) {
-            return $this->redirectToList('danger', lang('Kpcrudy.notAllowed'));
+            return $this->denied('purge', $record);
         }
 
         $result = $this->deleteRecord((string) $record[$this->primaryKey], $record, true);
@@ -3304,18 +3335,38 @@ class Crud
         }
 
         if (! $this->can('purge')) {
-            return $this->redirectToList('danger', lang('Kpcrudy.notAllowed'));
+            return $this->denied('purge');
         }
 
-        $rows  = $this->baseBuilder(true)->get()->getResultArray();
+        // Per blocs i amb un màxim per petició: una paperera molt gran no l'atura a mitges
+        $limit = max(1, $this->config->emptyTrashMaxRows);
         $count = 0;
+        $seen  = 0;
+        $last  = null;
 
-        foreach ($rows as $row) {
-            $id = (string) $row[$this->primaryKey];
+        do {
+            $size    = min(200, $limit - $seen);
+            $builder = $this->baseBuilder(true)->orderBy("{$this->table}.{$this->primaryKey}", 'asc');
 
-            if ($this->can('purge', $row) && $this->deleteRecord($id, $row, true) === true) {
-                $count++;
+            if ($last !== null) {
+                $builder->where("{$this->table}.{$this->primaryKey} >", $last);
             }
+
+            $rows = $builder->get($size)->getResultArray();
+
+            foreach ($rows as $row) {
+                $last = $row[$this->primaryKey];
+
+                if ($this->can('purge', $row) && $this->deleteRecord((string) $last, $row, true) === true) {
+                    $count++;
+                }
+            }
+
+            $seen += count($rows);
+        } while (count($rows) === $size && $seen < $limit);
+
+        if ($seen >= $limit && $this->baseBuilder(true)->where("{$this->table}.{$this->primaryKey} >", $last)->countAllResults() > 0) {
+            return $this->redirectToList('warning', lang('Kpcrudy.trashNotEmpty', [$count]));
         }
 
         return $this->redirectToList('success', lang('Kpcrudy.bulkDone', [$count]));
@@ -3325,7 +3376,7 @@ class Crud
     {
         // Exportar és una altra manera de llegir el llistat
         if (! $this->can('export') || ! $this->can('list')) {
-            return $this->redirectToList('danger', lang('Kpcrudy.notAllowed'));
+            return $this->denied('export');
         }
 
         $trash = (bool) $this->request->getGet('trash') && $this->can('trash');
@@ -3347,11 +3398,12 @@ class Crud
     protected function bulkOperation(): ResponseInterface
     {
         if (! $this->isPost() || ! $this->can('bulk')) {
-            return $this->redirectToList('danger', lang('Kpcrudy.notAllowed'));
+            return $this->denied('bulk');
         }
 
         $trash  = (bool) $this->request->getPost('trash') && $this->can('trash');
-        $action = (string) $this->request->getPost('action');
+        $action = $this->request->getPost('action');
+        $action = is_string($action) ? $action : '';
         $ids    = $this->scopedIds((array) $this->request->getPost('ids'), $trash);
 
         if (! array_key_exists($action, $this->bulkActionList($trash))) {
@@ -3363,7 +3415,7 @@ class Crud
         }
 
         if ($action === 'export') {
-            return $this->can('list') ? $this->exportResponse($trash, $ids) : $this->redirectToList('danger', lang('Kpcrudy.notAllowed'));
+            return $this->can('list') ? $this->exportResponse($trash, $ids) : $this->denied('bulk');
         }
 
         if (isset($this->bulkActions[$action])) {
@@ -3371,14 +3423,11 @@ class Crud
 
             // Amb 'permission', el callback només rep els registres sobre els quals es té
             if ($permission !== null) {
-                $ids = array_values(array_filter($ids, function (string $id) use ($permission, $trash): bool {
-                    $record = $this->findRecord($id, $trash);
-
-                    return $record !== null && $this->can($permission, $record);
-                }));
+                $records = $this->findRecords($ids, $trash);
+                $ids     = array_values(array_filter($ids, fn (string $id): bool => isset($records[$id]) && $this->can($permission, $records[$id])));
 
                 if ($ids === []) {
-                    return $this->redirectToList('danger', lang('Kpcrudy.notAllowed'));
+                    return $this->denied('bulk');
                 }
             }
 
@@ -3395,9 +3444,11 @@ class Crud
         $count   = 0;
         $details = [];
 
+        $records = $this->findRecords($ids, $trash);
+
         // En un arbre, primer els fills (esborrar) o primer els pares (restaurar)
         foreach ($this->bulkOrder($ids, $action === 'restore') as $id) {
-            $record = $this->findRecord($id, $trash);
+            $record = $records[$id] ?? null;
 
             if ($record === null) {
                 $details[] = lang('Kpcrudy.bulkItem', [$this->labelOfRecord([], $id), lang('Kpcrudy.notFound')]);
@@ -3414,7 +3465,7 @@ class Crud
             $result = match ($action) {
                 'delete'  => $this->deleteRecord($id, $record, false),
                 'restore' => $this->restoreRecord($id, $record),
-                'purge'   => $this->deleteRecord($id, $record, true),
+                default   => $this->deleteRecord($id, $record, true), // purge
             };
 
             if ($result === true) {
@@ -3463,8 +3514,19 @@ class Crud
         $parent = (string) $this->tree['parent'];
         $up     = [];
 
-        foreach ($this->db->table($this->table)->select($this->primaryKey . ', ' . $parent)->get()->getResultArray() as $row) {
-            $up[(string) $row[$this->primaryKey]] = $row[$parent] === null ? '' : (string) $row[$parent];
+        // Només els triats i els seus avantpassats, nivell a nivell
+        for ($pending = $ids; $pending !== []; $pending = array_values(array_diff(array_unique(array_filter(array_values($up), static fn (string $id): bool => $id !== '')), array_map('strval', array_keys($up))))) {
+            $rows = [];
+
+            foreach (array_chunk($pending, 500) as $chunk) {
+                $rows = [...$rows, ...$this->db->table($this->table)->select($this->primaryKey . ', ' . $parent)->whereIn($this->primaryKey, $chunk)->get()->getResultArray()];
+            }
+
+            $up += array_fill_keys($pending, ''); // un pare que ja no existeix
+
+            foreach ($rows as $row) {
+                $up[(string) $row[$this->primaryKey]] = $row[$parent] === null ? '' : (string) $row[$parent];
+            }
         }
 
         $depth = static function (string $id) use ($up): int {
@@ -3542,7 +3604,7 @@ class Crud
         if (($operation['trash'] && ! $this->can('trash', $record))
             || ! $this->can($operation['permission'], $record)
             || ($operation['visible'] instanceof Closure && ! ($operation['visible'])($record))) {
-            return $this->redirectToList('danger', lang('Kpcrudy.notAllowed'));
+            return $this->denied($operation['permission'], $record);
         }
 
         $result = ($operation['callback'])($operation['row'] ? $id : null, $record, $this);
@@ -3570,10 +3632,14 @@ class Crud
      */
     protected function lookupOperation(): ResponseInterface
     {
-        $field = (string) ($this->request->getGet('field') ?? '');
-        $query = trim((string) ($this->request->getGet('q') ?? ''));
+        $field = $this->request->getGet('field');
+        $query = $this->request->getGet('q');
+        $field = is_string($field) ? $field : '';
+        $query = is_string($query) ? trim($query) : '';
 
         if ($this->isPost() || ! $this->isLookup($field) || ! $this->canUseLookup($field)) {
+            $this->reportDenied('lookup');
+
             throw PageNotFoundException::forPageNotFound(lang('Kpcrudy.notAllowed'));
         }
 
@@ -3783,109 +3849,8 @@ class Crud
      */
     protected function save(string $mode, ?string $id, ?array $record, array $fields): array|ResponseInterface
     {
-        $stored = [];
-
-        $input    = [];
-        $data     = [];
-        $nn       = [];
-        $nnErrors = [];
-        $files    = [];
-        $scope    = $this->scopeValues();
-
-        foreach ($fields as $name) {
-            if (! $this->isEditable($name, $mode) || array_key_exists($name, $scope) || $this->isTranslated($name)) {
-                continue;
-            }
-
-            $type    = $this->typeOf($name);
-            $options = $this->types[$name]['options'] ?? [];
-
-            switch ($type) {
-                case 'relation_nn':
-                    $posted = array_values(array_unique(array_map(
-                        static fn ($value): string => is_scalar($value) ? (string) $value : '',
-                        (array) $this->request->getPost($name),
-                    )));
-                    $posted = array_values(array_filter($posted, static fn (string $value): bool => $value !== ''));
-
-                    if ($this->isLookupNN($name)) {
-                        // Cerca AJAX: no es carrega la taula sencera; un valor que no existeix o
-                        // queda fora del 'where' és un error del camp (no es descarta en silenci)
-                        $valid = array_map('strval', array_keys($this->relationTexts($name, $posted)));
-
-                        if (array_diff($posted, $valid) !== []) {
-                            $nnErrors[$name] = lang('Kpcrudy.invalidOption', [$this->label($name)]);
-                        }
-
-                        $input[$name] = array_values(array_intersect($posted, $valid));
-                    } else {
-                        $valid        = array_map('strval', array_keys($this->optionsFor($name)));
-                        $input[$name] = array_values(array_intersect($posted, $valid));
-                    }
-
-                    $max = $this->relationsNN[$name]['max'] ?? null;
-
-                    if ($max !== null && count($input[$name]) > $max) {
-                        $nnErrors[$name] = lang('Kpcrudy.tooManyValues', [$this->label($name), $max]);
-                    }
-
-                    $nn[$name] = $input[$name];
-                    break;
-
-                case 'multiselect':
-                    $posted = array_map('strval', array_filter((array) $this->request->getPost($name), 'is_scalar'));
-                    $valid  = array_map('strval', array_keys($this->optionsFor($name)));
-
-                    $input[$name] = array_values(array_intersect(array_unique($posted), $valid));
-                    $data[$name]  = $this->encodeMulti($name, $input[$name]);
-                    break;
-
-                case 'upload':
-                case 'image':
-                    $files[$name] = $this->request->getFile($name);
-                    break;
-
-                case 'boolean':
-                    $input[$name] = $this->request->getPost($name) ? 1 : 0;
-                    $data[$name]  = $input[$name];
-                    break;
-
-                case 'hidden':
-                    if (array_key_exists('value', $options)) {
-                        $data[$name] = $options['value'];
-                        break;
-                    }
-                    // Sense valor fix: es tracta com un camp de text
-
-                    // no break
-                default:
-                    $value = $this->request->getPost($name);
-                    $value = is_array($value) ? implode(',', $value) : (string) ($value ?? '');
-
-                    if ($type === 'datetime' && $value !== '') {
-                        $value = str_replace('T', ' ', $value);
-                        $value .= strlen($value) === 16 ? ':00' : '';
-                    }
-
-                    $input[$name] = $value;
-
-                    // Es valida el que ha escrit l'usuari, però es desa en la zona de desar
-                    if ($type === 'datetime' && $value !== '') {
-                        $data[$name]   = $this->toStorageTime($name, $value);
-                        $stored[$name] = $data[$name];
-                        break;
-                    }
-
-                    if ($type === 'password') {
-                        if ($value !== '') {
-                            $data[$name] = ($options['hash'] ?? true) ? password_hash($value, PASSWORD_DEFAULT) : $value;
-                        }
-                        break;
-                    }
-
-                    $data[$name] = ($value === '' && $this->isNullable($name)) ? null : $value;
-            }
-        }
+        $scope                                         = $this->scopeValues();
+        [$input, $data, $nn, $files, $stored, $errors] = $this->readPosted($mode, $fields, $scope);
 
         // Els camps de l'abast (where) sempre tenen el valor de l'abast
         $data = array_merge($data, $scope);
@@ -3898,7 +3863,182 @@ class Crud
             $values[$name] = $record[$name] ?? null;
         }
 
-        // Validació
+        $errors = $this->validatePosted($mode, $id, $record, $input, $data, $files, $errors);
+
+        // Traduccions: es validen per idioma i es desen a la transacció
+        $translatedFields         = array_values(array_filter($fields, fn (string $name): bool => $this->isTranslated($name) && $this->isEditable($name, $mode)));
+        $this->postedTranslations = [];
+
+        if ($translatedFields !== []) {
+            $this->postedTranslations = $this->readPostedTranslations($translatedFields);
+            $values['__tr']           = $this->postedTranslations;
+            $errors += $this->validateTranslations($this->postedTranslations, $translatedFields);
+        }
+
+        if ($errors !== []) {
+            return [$values, $errors, lang('Kpcrudy.validationErrors')];
+        }
+
+        // Algú altre l'ha canviat mentre s'editava: es diu, i en tornar a desar mana qui desa
+        if ($record !== null && $this->changedMeanwhile($record, $fields)) {
+            return [$values, [], lang('Kpcrudy.changedMeanwhile')];
+        }
+
+        // El registre, tal com quedaria, ha de continuar sent editable per l'usuari
+        if ($mode === 'edit' && ! $this->can('edit', array_merge($record ?? [], $data))) {
+            $this->reportDenied('edit', $record);
+
+            return [$values, [], lang('Kpcrudy.notAllowed')];
+        }
+
+        // Hooks previs
+        $hook = $mode === 'add'
+            ? $this->callHook('beforeInsert', $data)
+            : $this->callHook('beforeUpdate', $data, (string) $id, $record);
+
+        if ($hook === false || is_string($hook)) {
+            return [$values, [], is_string($hook) ? $hook : lang('Kpcrudy.cancelled')];
+        }
+
+        if (is_array($hook)) {
+            $data = array_merge($hook, $scope);
+        }
+
+        $moved    = [];
+        $obsolete = [];
+
+        try {
+            [$data, $rejected] = $this->storeFiles($files, $mode, $data, $record, $moved, $obsolete);
+
+            if ($rejected !== []) {
+                $this->deleteFiles($moved);
+
+                return [$values, $rejected, lang('Kpcrudy.validationErrors')];
+            }
+
+            // Fals si la validació del model falla (no s'ha escrit res)
+            if (! $this->transaction(fn (): bool => $this->writeRecord($mode, $id, $record, $data, $nn, $translatedFields))) {
+                $this->deleteFiles($moved);
+
+                return [$values, $this->model->errors(), lang('Kpcrudy.validationErrors')];
+            }
+        } catch (Throwable $e) {
+            $this->deleteFiles($moved);
+
+            return [$values, [], $this->errorMessage($e)];
+        }
+
+        $this->deleteFiles($obsolete);
+        $this->callHook('afterCommit', $mode === 'add' ? 'insert' : 'update', (string) $id, $data, $record);
+        $this->flash('success', lang($mode === 'add' ? 'Kpcrudy.created' : 'Kpcrudy.updated', [$this->subject]));
+
+        return redirect()->to(match ($this->request->getPost('_kp_after')) {
+            'continue' => $this->url('edit', $id),
+            'new'      => $this->url('add'),
+            default    => $this->backUrl(),
+        });
+    }
+
+    /**
+     * Valors enviats amb el formulari.
+     *
+     * @param list<string>         $fields
+     * @param array<string, mixed> $scope
+     *
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>, 2: array<string, list<string>>, 3: array<string, mixed>, 4: array<string, mixed>, 5: array<string, string>}
+     *                                                                                                                                                                          [el que ha escrit l'usuari, el que es desa, relacions N-N, fitxers, dates en la zona de desar, errors]
+     */
+    protected function readPosted(string $mode, array $fields, array $scope): array
+    {
+        $input = $data = $nn = $files = $stored = $errors = [];
+
+        foreach ($fields as $name) {
+            if (! $this->isEditable($name, $mode) || array_key_exists($name, $scope) || $this->isTranslated($name)) {
+                continue;
+            }
+
+            $type    = $this->typeOf($name);
+            $options = $this->types[$name]['options'] ?? [];
+
+            if ($type === 'relation_nn') {
+                [$input[$name], $error] = $this->readPostedNN($name);
+                $nn[$name]              = $input[$name];
+                $errors += $error === null ? [] : [$name => $error];
+            } elseif ($type === 'multiselect') {
+                $posted       = array_map('strval', array_filter((array) $this->request->getPost($name), 'is_scalar'));
+                $valid        = array_map('strval', array_keys($this->optionsFor($name)));
+                $input[$name] = array_values(array_intersect(array_unique($posted), $valid));
+                $data[$name]  = $this->encodeMulti($name, $input[$name]);
+            } elseif ($type === 'upload' || $type === 'image') {
+                $files[$name] = $this->request->getFile($name);
+            } elseif ($type === 'boolean') {
+                $input[$name] = $data[$name] = $this->request->getPost($name) ? 1 : 0;
+            } elseif ($type === 'hidden' && array_key_exists('value', $options)) {
+                $data[$name] = $options['value'];
+            } else {
+                $value = $this->request->getPost($name);
+                $value = is_array($value) ? implode(',', array_filter($value, 'is_scalar')) : (string) ($value ?? '');
+
+                if ($type === 'datetime' && $value !== '') {
+                    $value = str_replace('T', ' ', $value);
+                    $value .= strlen($value) === 16 ? ':00' : '';
+                }
+
+                $input[$name] = $value;
+
+                if ($type === 'datetime' && $value !== '') {
+                    // Es valida el que ha escrit l'usuari, però es desa en la zona de desar
+                    $data[$name] = $stored[$name] = $this->toStorageTime($name, $value);
+                } elseif ($type !== 'password') {
+                    $data[$name] = ($value === '' && $this->isNullable($name)) ? null : $value;
+                } elseif ($value !== '') {
+                    $data[$name] = ($options['hash'] ?? true) ? password_hash($value, PASSWORD_DEFAULT) : $value;
+                }
+            }
+        }
+
+        return [$input, $data, $nn, $files, $stored, $errors];
+    }
+
+    /**
+     * Valors triats d'una relació N-N.
+     *
+     * @return array{0: list<string>, 1: string|null} [valors, error]
+     */
+    protected function readPostedNN(string $name): array
+    {
+        $posted = array_unique(array_map(static fn ($value): string => is_scalar($value) ? (string) $value : '', (array) $this->request->getPost($name)));
+        $posted = array_values(array_filter($posted, static fn (string $value): bool => $value !== ''));
+        $error  = null;
+
+        if ($this->isLookupNN($name)) {
+            // Cerca AJAX: no es carrega la taula sencera; un valor que no existeix o
+            // queda fora del 'where' és un error del camp (no es descarta en silenci)
+            $valid = array_map('strval', array_keys($this->relationTexts($name, $posted)));
+            $error = array_diff($posted, $valid) !== [] ? lang('Kpcrudy.invalidOption', [$this->label($name)]) : null;
+        } else {
+            $valid = array_map('strval', array_keys($this->optionsFor($name)));
+        }
+
+        $values = array_values(array_intersect($posted, $valid));
+        $max    = $this->relationsNN[$name]['max'] ?? null;
+
+        return [$values, $max !== null && count($values) > $max ? lang('Kpcrudy.tooManyValues', [$this->label($name), $max]) : $error];
+    }
+
+    /**
+     * Errors dels camps del formulari: regles, opcions, arbre i fitxers.
+     *
+     * @param array<string, mixed>|null $record
+     * @param array<string, mixed>      $input
+     * @param array<string, mixed>      $data
+     * @param array<string, mixed>      $files
+     * @param array<string, string>     $known errors que ja s'han trobat
+     *
+     * @return array<string, string>
+     */
+    protected function validatePosted(string $mode, ?string $id, ?array $record, array $input, array $data, array $files, array $known): array
+    {
         $errors     = [];
         $validation = service('validation', null, false);
         $rules      = [];
@@ -3915,7 +4055,7 @@ class Crud
             $errors = $validation->getErrors();
         }
 
-        $errors += $nnErrors;
+        $errors += $known;
 
         foreach ($input as $name => $value) {
             $type = $this->typeOf($name);
@@ -3940,131 +4080,138 @@ class Crud
             }
         }
 
-        // Traduccions: es validen per idioma i es desen a la transacció
-        $translatedFields = array_values(array_filter($fields, fn (string $name): bool => $this->isTranslated($name) && $this->isEditable($name, $mode)));
-        $this->postedTranslations = [];
+        return $errors;
+    }
+
+    /**
+     * Desa els fitxers enviats. $moved i $obsolete (els nous i els que se substitueixen) s'omplen a
+     * mesura que es fan, perquè qui crida els pugui desfer si alguna cosa falla.
+     *
+     * @param array<string, mixed>                              $files
+     * @param array<string, mixed>                              $data
+     * @param array<string, mixed>|null                         $record
+     * @param list<array{0: string, 1: string}|string>          $moved
+     * @param list<array{0: string, 1: string}|string|null> $obsolete
+     *
+     * @return array{0: array<string, mixed>, 1: array<string, string>} [dades, fitxers refusats pel gestor]
+     */
+    protected function storeFiles(array $files, string $mode, array $data, ?array $record, array &$moved, array &$obsolete): array
+    {
+        foreach ($files as $name => $file) {
+            $dir     = $this->uploadDir($name);
+            $handler = $this->uploadHandler($name);
+
+            if ($file !== null && $file->isValid() && ! $file->hasMoved()) {
+                if ($handler !== null) {
+                    // Un gestor propi decideix on va el fitxer i què es desa a la columna
+                    try {
+                        $data[$name] = $handler->store($file, $name, $this->uploadContext($name, $mode, $data, $record));
+                    } catch (UploadRejectedException $e) {
+                        return [$data, [$name => $e->getMessage()]];
+                    }
+
+                    $moved[] = [$name, $data[$name]];
+                } else {
+                    // El camp desa la ruta relativa al directori base: "subcarpeta/nom.ext"
+                    $relative = ltrim($this->uploadSubdir($name, $data, $record) . '/' . $file->getRandomName(), '/');
+                    $file->move(dirname($dir . '/' . $relative), basename($relative));
+                    $moved[]     = $dir . DIRECTORY_SEPARATOR . $relative;
+                    $data[$name] = $relative;
+                }
+            } elseif ($this->request->getPost($name . '__remove')) {
+                $data[$name] = null;
+            } else {
+                continue;
+            }
+
+            if (! empty($record[$name])) {
+                $obsolete[] = $handler !== null ? [$name, (string) $record[$name]] : $this->uploadFilePath($name, (string) $record[$name]);
+            }
+        }
+
+        return [$data, []];
+    }
+
+    /**
+     * Escriu el registre, les relacions N-N i les traduccions, i executa els hooks afterInsert o
+     * afterUpdate i afterWrite, tot dins de la transacció. Fals si la validació del model falla.
+     *
+     * @param array<string, mixed>|null   $record
+     * @param array<string, mixed>        $data
+     * @param array<string, list<string>> $nn
+     * @param list<string>                $translatedFields
+     */
+    protected function writeRecord(string $mode, ?string &$id, ?array $record, array $data, array $nn, array $translatedFields): bool
+    {
+        if ($mode === 'add') {
+            $result = $this->model->insert($data, true);
+
+            if ($result === false) {
+                return false;
+            }
+
+            $id = (string) (is_int($result) && $result > 0 ? $result : ($data[$this->primaryKey] ?? $this->db->insertID()));
+        } elseif ($data !== [] && ! $this->model->update($id, $this->withKeyForRules($data, (string) $id))) {
+            return false;
+        }
+
+        $this->syncNN((string) $id, $nn);
 
         if ($translatedFields !== []) {
-            $this->postedTranslations = $this->readPostedTranslations($translatedFields);
-            $values['__tr']           = $this->postedTranslations;
-            $errors += $this->validateTranslations($this->postedTranslations, $translatedFields);
+            $this->syncTranslations((string) $id, $this->postedTranslations, $translatedFields);
         }
 
-        if ($errors !== []) {
-            return [$values, $errors, lang('Kpcrudy.validationErrors')];
-        }
-
-        // El registre, tal com quedaria, ha de continuar sent editable per l'usuari
-        if ($mode === 'edit' && ! $this->can('edit', array_merge($record ?? [], $data))) {
-            return [$values, [], lang('Kpcrudy.notAllowed')];
-        }
-
-        // Hooks previs
-        $hook = $mode === 'add'
-            ? $this->callHook('beforeInsert', $data)
-            : $this->callHook('beforeUpdate', $data, (string) $id, $record);
-
-        if ($hook === false || is_string($hook)) {
-            return [$values, [], is_string($hook) ? $hook : lang('Kpcrudy.cancelled')];
-        }
-
-        if (is_array($hook)) {
-            $data = array_merge($hook, $scope);
-        }
-
-        // Fitxers
-        $moved    = [];
-        $obsolete = [];
-
-        try {
-            foreach ($files as $name => $file) {
-                $dir     = $this->uploadDir($name);
-                $handler = $this->uploadHandler($name);
-
-                if ($file !== null && $file->isValid() && ! $file->hasMoved()) {
-                    if ($handler !== null) {
-                        // Un gestor propi decideix on va el fitxer i què es desa a la columna
-                        try {
-                            $stored = $handler->store($file, $name, $this->uploadContext($name, $mode, $data, $record));
-                        } catch (UploadRejectedException $e) {
-                            $this->deleteFiles($moved);
-
-                            return [$values, [$name => $e->getMessage()], lang('Kpcrudy.validationErrors')];
-                        }
-
-                        $moved[]     = [$name, $stored];
-                        $data[$name] = $stored;
-                    } else {
-                        // El camp desa la ruta relativa al directori base: "subcarpeta/nom.ext"
-                        $relative = ltrim($this->uploadSubdir($name, $data, $record) . '/' . $file->getRandomName(), '/');
-                        $file->move(dirname($dir . '/' . $relative), basename($relative));
-                        $moved[]     = $dir . DIRECTORY_SEPARATOR . $relative;
-                        $data[$name] = $relative;
-                    }
-                } elseif ($this->request->getPost($name . '__remove')) {
-                    $data[$name] = null;
-                } else {
-                    continue;
-                }
-
-                if (! empty($record[$name])) {
-                    $obsolete[] = $handler !== null ? [$name, (string) $record[$name]] : $this->uploadFilePath($name, (string) $record[$name]);
-                }
-            }
-
-            // Retorna true si la validació del model falla (no s'ha escrit res)
-            $failed = $this->transaction(function () use ($mode, &$id, $data, $nn, $translatedFields): bool {
-                if ($mode === 'add') {
-                    $result = $this->model->insert($data, true);
-
-                    if ($result === false) {
-                        return true;
-                    }
-
-                    $id = (string) (is_int($result) && $result > 0 ? $result : ($data[$this->primaryKey] ?? $this->db->insertID()));
-                } elseif ($data !== [] && ! $this->model->update($id, $this->withKeyForRules($data, (string) $id))) {
-                    return true;
-                }
-
-                $this->syncNN((string) $id, $nn);
-
-                if ($translatedFields !== []) {
-                    $this->syncTranslations((string) $id, $this->postedTranslations, $translatedFields);
-                }
-
-                $this->assertInScope((string) $id);
-
-                return false;
-            });
-
-            if ($failed) {
-                $this->deleteFiles($moved);
-
-                return [$values, $this->model->errors(), lang('Kpcrudy.validationErrors')];
-            }
-        } catch (Throwable $e) {
-            $this->deleteFiles($moved);
-
-            return [$values, [], $this->errorMessage($e)];
-        }
-
-        $this->deleteFiles($obsolete);
+        $this->assertInScope((string) $id);
 
         if ($mode === 'add') {
-            $this->callHook('afterInsert', $id, $data);
+            $this->callHook('afterInsert', (string) $id, $data);
         } else {
-            $this->callHook('afterUpdate', $id, $data, $record);
+            $this->callHook('afterUpdate', (string) $id, $data, $record);
         }
 
-        $this->flash('success', lang($mode === 'add' ? 'Kpcrudy.created' : 'Kpcrudy.updated', [$this->subject]));
+        return true;
+    }
 
-        $next = match ($this->request->getPost('_kp_after')) {
-            'continue' => $this->url('edit', $id),
-            'new'      => $this->url('add'),
-            default    => $this->backUrl(),
-        };
+    /**
+     * Resum dels valors del registre que mostra el formulari d'edició (camp ocult _kp_record), amb
+     * una clau de la sessió: d'un valor que el formulari mostra tapat no se'n pot endevinar res.
+     *
+     * @param array<string, mixed> $record
+     * @param list<string>         $fields
+     */
+    protected function recordVersion(array $record, array $fields): string
+    {
+        $shown = [];
 
-        return redirect()->to($next);
+        foreach ($fields as $name) {
+            if (array_key_exists($name, $record) && $this->typeOf($name) !== 'password') {
+                $shown[$name] = $record[$name] === null ? null : (string) $record[$name];
+            }
+        }
+
+        ksort($shown);
+        $key = session()->get('_kpcrudy_version_key');
+
+        if (! is_string($key)) {
+            $key = bin2hex(random_bytes(32));
+            session()->set('_kpcrudy_version_key', $key);
+        }
+
+        return substr(hash_hmac('sha256', (string) json_encode($shown, JSON_PARTIAL_OUTPUT_ON_ERROR), $key), 0, 32);
+    }
+
+    /**
+     * El registre ha canviat des que es va obrir el formulari. Una plantilla sense el camp
+     * _kp_record no ho comprova.
+     *
+     * @param array<string, mixed> $record
+     * @param list<string>         $fields
+     */
+    protected function changedMeanwhile(array $record, array $fields): bool
+    {
+        $version = $this->request->getPost('_kp_record');
+
+        return $this->config->detectChanges && is_string($version) && $version !== '' && ! hash_equals($this->recordVersion($record, $fields), $version);
     }
 
     /**
@@ -4105,6 +4252,9 @@ class Crud
             while ($this->db->transDepth > 0) {
                 $this->db->transRollback();
             }
+
+            // Sense això, CodeIgniter desfaria en silenci les transaccions següents de la petició
+            $this->db->resetTransStatus();
 
             throw $e;
         } finally {
@@ -4148,6 +4298,8 @@ class Crud
             return $this->errorMessage($e);
         }
 
+        $this->callHook('afterCommit', 'delete', $id, [], $record);
+
         if ($hard) {
             foreach (array_keys($this->types) as $name) {
                 if ($this->isUpload($name) && ! empty($record[$name]) && ($this->types[$name]['options']['deleteFiles'] ?? true)) {
@@ -4175,6 +4327,8 @@ class Crud
         } catch (Throwable $e) {
             return $this->errorMessage($e);
         }
+
+        $this->callHook('afterCommit', 'restore', $id, [], $record);
 
         return true;
     }
@@ -4234,7 +4388,9 @@ class Crud
 
     protected function errorMessage(Throwable $e): string
     {
-        log_message('error', 'Kpcrudy: ' . $e->getMessage());
+        log_message('error', '[kpcrudy] {resource}: {class}: {message} in {file}:{line}', [
+            'resource' => $this->getResource(), 'class' => $e::class, 'message' => $e->getMessage(), 'file' => $e->getFile(), 'line' => $e->getLine(),
+        ]);
 
         // Config\Kpcrudy::$errorDetails: null = el text de l'excepció només fora de producció
         $details = $this->config->errorDetails ?? ENVIRONMENT !== 'production';
@@ -4608,6 +4764,24 @@ class Crud
     }
 
     /**
+     * Registres de l'abast amb una consulta cada 500: id => registre.
+     *
+     * @param list<string> $ids
+     *
+     * @return array<array-key, array<string, mixed>>
+     */
+    protected function findRecords(array $ids, bool $trash = false): array
+    {
+        $found = [];
+
+        foreach (array_chunk(array_filter($ids, $this->isValidId(...)), 500) as $chunk) {
+            $found += array_column($this->baseBuilder($trash)->whereIn("{$this->table}.{$this->primaryKey}", $chunk)->get()->getResultArray(), null, $this->primaryKey);
+        }
+
+        return $found;
+    }
+
+    /**
      * Registre amb les relacions resoltes, per mostrar-lo.
      *
      * @return array<string, mixed>|null
@@ -4898,6 +5072,10 @@ class Crud
 
             foreach ($builder->get()->getResultArray() as $row) {
                 $options[(string) $row['kp_value']] = $this->formatTemplate($relation['display'], $row);
+            }
+
+            if (ENVIRONMENT === 'development' && count($options) > 1000) {
+                log_message('warning', '[kpcrudy] The field "{field}" loads {count} options in every form and filter: use the \'ajax\' option of its relation.', ['field' => $name, 'count' => count($options)]);
             }
 
             // Arbre: el camp pare a la mateixa taula mostra les opcions en ordre d'arbre
@@ -6716,6 +6894,36 @@ class Crud
     }
 
     /**
+     * Operació refusada per permisos: se'n fa un esdeveniment i es torna al llistat.
+     *
+     * @param array<string, mixed>|null $record
+     */
+    protected function denied(string $operation, ?array $record = null): ResponseInterface
+    {
+        $this->reportDenied($operation, $record);
+
+        return $this->redirectToList('danger', lang('Kpcrudy.notAllowed'));
+    }
+
+    /**
+     * Esdeveniment 'kpcrudy.denied': resource, operation, record_id (o null) i reason ('permission',
+     * 'signature' o 'expired'), perquè l'aplicació el pugui desar al seu registre de seguretat.
+     *
+     * @param array<string, mixed>|null $record
+     */
+    protected function reportDenied(string $operation, ?array $record = null, string $reason = 'permission'): void
+    {
+        $id = $record[$this->primaryKey] ?? null;
+
+        Events::trigger('kpcrudy.denied', [
+            'resource'  => $this->getResource(),
+            'operation' => $operation,
+            'record_id' => $id === null ? null : (string) $id,
+            'reason'    => $reason,
+        ]);
+    }
+
+    /**
      * URL del llistat tal com l'havia deixat l'usuari (pàgina, filtres...).
      */
     protected function backUrl(): string
@@ -6904,7 +7112,8 @@ class Crud
 
         $columns   = $this->withoutHidden($this->exportColumns ?? $this->columnList());
         $delimiter = $this->config->csvDelimiter;
-        $handle    = fopen('php://temp', 'r+b');
+        $download  = new CsvDownload((url_title($this->subjectPlural, '-', true) ?: 'export') . '-' . date('Ymd-His') . '.csv');
+        $handle    = $download->open();
 
         if ($this->config->csvBom) {
             fwrite($handle, "\xEF\xBB\xBF");
@@ -6924,7 +7133,7 @@ class Crud
             }
         }
 
-        fputcsv($handle, $headers, $delimiter, '"', '');
+        fwrite($handle, $this->csvLine(array_map($this->csvSafe(...), $headers), $delimiter));
 
         // Es llegeix per blocs per no tenir tot el resultat a la memòria. Les consultes de
         // cada bloc (N-N, traduccions) esborren els àlies de la connexió: es restauren
@@ -6949,22 +7158,26 @@ class Crud
                     $line[] = $this->csvSafe($this->renderValue($name, $row, 'export'));
                 }
 
-                fputcsv($handle, $line, $delimiter, '"', '');
+                fwrite($handle, $this->csvLine($line, $delimiter));
             }
 
             $this->db->setAliasedTables($aliases);
         }
 
-        rewind($handle);
-        $csv = (string) stream_get_contents($handle);
         fclose($handle);
 
-        $filename = (url_title($this->subjectPlural, '-', true) ?: 'export') . '-' . date('Ymd-His') . '.csv';
+        return $download;
+    }
 
-        return service('response')
-            ->setHeader('Content-Type', 'text/csv; charset=UTF-8')
-            ->setHeader('Content-Disposition', 'attachment; filename="' . $filename . '"')
-            ->setBody($csv);
+    /**
+     * Línia CSV amb totes les cel·les entre cometes: un full de càlcul que talla per un altre
+     * separador no en pot treure una fórmula del mig d'un text.
+     *
+     * @param list<string> $cells
+     */
+    protected function csvLine(array $cells, string $delimiter): string
+    {
+        return implode($delimiter, array_map(static fn (string $cell): string => '"' . str_replace('"', '""', $cell) . '"', $cells)) . "\n";
     }
 
     /**

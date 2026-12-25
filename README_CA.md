@@ -2,7 +2,7 @@
 
 [English](README_EN.md) · **Català**
 
-Generador automàtic de CRUD per a **CodeIgniter 4** (4.4 o superior, PHP 8.1+), a l'estil de GroceryCRUD.
+Generador automàtic de CRUD per a **CodeIgniter 4** (4.7.7 o superior, PHP 8.2+), a l'estil de GroceryCRUD.
 
 Crees una instància, li indiques la taula (o el model) i què vols mostrar, i la llibreria s'encarrega de tota la interacció amb l'usuari. Només cal una ruta i un mètode al controlador.
 
@@ -569,6 +569,9 @@ $crud->afterRestore(fn (string $id, array $row) => null);
 
 // Després de qualsevol escriptura (formulari, accions massives, importació): p. ex. buidar una memòria cau o desar un registre d'auditoria
 $crud->afterWrite(fn (string $operation, string $id, array $data, ?array $old) => cache()->delete('clients'));
+
+// El mateix, quan ja és definitiu: els altres hooks after* s'executen dins de la transacció (si un falla, no es desa res)
+$crud->afterCommit(fn (string $operation, string $id, array $data, ?array $old) => service('queue')->push('clients', $id));
 ```
 
 Els hooks `before*` poden retornar un array (dades noves), `null` (sense canvis), un string (missatge d'error) o `false` (cancel·lar).
@@ -840,8 +843,10 @@ Si no hi ha traducció de kpcrudy per al locale, CodeIgniter prova el locale sen
 - **URL signades** (`requireSignature()`, `Crud::signUrl()`): la signatura és un HMAC amb una clau del servidor i cobreix el camí (operació i id) i la caducitat, de manera que un enllaç no es pot allargar ni fer apuntar a un altre registre; no cobreix el domini ni el port. En un CRUD els paràmetres (`?q=`, `?page=`) queden lliures, i per això el que pot veure el visitant s'ha de limitar amb `where()`. Les rutes pròpies són estrictes: `Crud::checkSignature()` només accepta (si no s'indica `allowFreeQuery`) URL signades senceres amb `signUrl()` o `signedUrl()`, mai les que signa un CRUD mentre es navega. Qualsevol que tingui l'enllaç hi pot entrar fins que caduqui; l'única manera d'anul·lar-lo abans és canviar la clau. Vegeu "URL signades" a [docs/functions_CA.md](docs/functions_CA.md) i [kpcrudy:signurl / kpcrudy:checkurl](docs/commands_CA.md#kpcrudysignurl).
 - Les URL (camps `url` i URL d'accions retornades per closures) només es fan servir si són relatives o `http`, `https`, `mailto` o `tel`; els enllaços amb `target` porten `rel="noopener noreferrer"`.
 - Els fitxers pujats es validen per extensió (la real i la declarada), tipus MIME (imatges) i mida, i es desen amb un nom aleatori. En substituir-los o esborrar-los, només s'esborren fitxers que siguin dins del directori de pujada del camp.
-- L'exportació CSV neutralitza els valors que comencen per `=`, `+`, `-` o `@` (també amb espais o salts de línia al davant, i les variants d'amplada completa) per evitar la injecció de fórmules. Té un límit de files (`$exportMaxRows`) i llegeix els registres per blocs.
-- El fitxer temporal de la importació és privat i s'esborra en tornar a la pàgina de pujada o al cap d'una hora.
+- L'exportació CSV neutralitza els valors que comencen per `=`, `+`, `-` o `@` (també amb espais o salts de línia al davant, i les variants d'amplada completa) per evitar la injecció de fórmules, i posa totes les cel·les entre cometes. Té un límit de files (`$exportMaxRows`) i llegeix els registres per blocs.
+- El fitxer temporal de la importació és privat i s'esborra en tornar a la pàgina de pujada o al cap d'una hora (`php spark kpcrudy:cleanup` en una tasca programada; si no, quan es torna a obrir una importació).
+- **Les operacions refusades** (permís, signatura) disparen l'esdeveniment `kpcrudy.denied` (`resource`, `operation`, `record_id`, `reason`: `permission`, `signature` o `expired`), per desar-les al teu registre de seguretat.
+- **Obert per defecte**: sense resolutor de permisos, `setPermission()` ni `$denyByDefault = true`, qui arriba a la ruta ho pot fer tot (en desenvolupament, el log ho diu), i els fitxers dels camps de pujada van a una carpeta pública si no canvies `$uploadPath` o el gestor de fitxers.
 - Fora de `production`, els errors de base de dades es mostren al missatge; en producció només es registren al log.
 - Les plantilles funcionen amb una Content-Security-Policy estricta (nonces a `<script>` i `<style>`, sense gestors d'esdeveniments ni atributs `style` en línia), de manera que pots activar la CSP de CodeIgniter.
 - Una operació pròpia (`addOperation()`) passa per les mateixes comprovacions que les del CRUD: mètode, CSRF, id emmascarat, `where()`, permisos (el seu `permission`, per defecte la clau), `visible` i signatures.

@@ -153,6 +153,7 @@ El CRUD i el seu JavaScript esperen uns noms concrets als formularis. El disseny
 | Caselles de selecció | `ids[]` |
 | Acció massiva | `<select name="action">` |
 | Botons de desar | `name="_kp_after"` amb valor `list`, `continue` o `new` |
+| Versió del registre (*des de la 1.7*) | `_kp_record`, ocult, amb `$version` (`null` en afegir): sense ell el formulari no avisa dels canvis que algú altre hagi fet mentrestant |
 | Importació | `file`, `mode`, `on_error`, `_kp_step` i `token` |
 | Formularis POST | sempre amb `<?= csrf_field() ?>` |
 
@@ -447,7 +448,7 @@ El "Play CDN" genera el CSS al navegador a partir de les classes de la pàgina. 
 </body>
 ```
 
-El Play CDN **no és per a producció**: és lent i carrega tot el compilador al navegador. Tampoc no funciona amb una [Content-Security-Policy](#content-security-policy) estricta, perquè injecta blocs `<style>` sense nonce; el CSS compilat sí.
+Al projecte, posa a `$tailwindCss` d'`app/Config/Kpcrudy.php` la URL del CSS compilat: el layout inclòs el carrega en lloc del Play CDN (des de la 1.7). El Play CDN **no és per a producció**: és lent i carrega tot el compilador al navegador. Tampoc no funciona amb una [Content-Security-Policy](#content-security-policy) estricta, perquè injecta blocs `<style>` sense nonce; el CSS compilat sí.
 
 ### 2. Per a producció: compilar el CSS
 

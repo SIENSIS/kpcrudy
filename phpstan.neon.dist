@@ -1,0 +1,21 @@
+# Static analysis of the library. From demo/ (composer install):
+#     vendor/bin/phpstan analyse -c ../phpstan.neon.dist
+parameters:
+    level: 5
+    paths:
+        - src
+    excludePaths:
+        - src/Views/*
+        - src/Language/*
+    bootstrapFiles:
+        - demo/vendor/codeigniter4/framework/system/Test/bootstrap.php
+    dynamicConstantNames:
+        - ENVIRONMENT
+    treatPhpDocTypesAsCertain: false
+    rememberPossiblyImpureFunctionValues: false
+    ignoreErrors:
+        # CodeIgniter gives read access to these with BaseModel::__get()
+        -
+            identifier: property.protected
+            message: '#CodeIgniter.Model#'
+            reportUnmatched: false

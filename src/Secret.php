@@ -40,6 +40,10 @@ final class Secret
         $encryption = config('Encryption');
 
         if ($encryption !== null && is_string($encryption->key) && $encryption->key !== '') {
+            if (strlen($encryption->key) < 16) {
+                throw new RuntimeException(lang('Kpcrudy.exceptions.encryptionKeyTooShort'));
+            }
+
             return $encryption->key;
         }
 

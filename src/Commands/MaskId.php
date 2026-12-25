@@ -62,7 +62,7 @@ class MaskId extends BaseCommand
         $error = false;
 
         try {
-            $config = static::config($this->option('config'));
+            $config = static::config($params['config'] ?? CLI::getOption('config'));
 
             foreach ($values as $value) {
                 $result = $direction === 'mask' ? Crud::maskId($value, $context, $config) : Crud::unmaskId($value, $context, $config);

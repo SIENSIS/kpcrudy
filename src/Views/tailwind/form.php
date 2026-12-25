@@ -22,6 +22,7 @@
 
     <form method="post" action="<?= esc($action, 'attr') ?>" class="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm"<?= $multipart ? ' enctype="multipart/form-data"' : '' ?>>
         <?= csrf_field() ?>
+        <?php if (($version ?? null) !== null): ?><input type="hidden" name="_kp_record" value="<?= esc($version, 'attr') ?>"><?php endif ?>
         <div class="divide-y divide-slate-100 px-4">
             <?php foreach ($fields as $field): ?>
                 <?= $this->render('partials/field', ['field' => $field]) ?>

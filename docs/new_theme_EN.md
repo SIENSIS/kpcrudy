@@ -153,6 +153,7 @@ The CRUD and its JavaScript expect specific names in the forms. The design can b
 | Selection checkboxes | `ids[]` |
 | Bulk action | `<select name="action">` |
 | Save buttons | `name="_kp_after"` with value `list`, `continue` or `new` |
+| Version of the record (*since 1.7*) | `_kp_record`, hidden, with `$version` (`null` when adding): without it the form does not warn about changes made by somebody else meanwhile |
 | Import | `file`, `mode`, `on_error`, `_kp_step` and `token` |
 | POST forms | always with `<?= csrf_field() ?>` |
 
@@ -447,7 +448,7 @@ The "Play CDN" generates the CSS in the browser from the classes on the page. It
 </body>
 ```
 
-The Play CDN **is not for production**: it is slow and loads the whole compiler in the browser. It does not work with a strict [Content-Security-Policy](#content-security-policy) either, because it injects `<style>` blocks without a nonce; the compiled CSS does.
+In the project, set `$tailwindCss` in `app/Config/Kpcrudy.php` to the URL of the compiled CSS: the included layout loads it instead of the Play CDN (since 1.7). The Play CDN **is not for production**: it is slow and loads the whole compiler in the browser. It does not work with a strict [Content-Security-Policy](#content-security-policy) either, because it injects `<style>` blocks without a nonce; the compiled CSS does.
 
 ### 2. For production: compiling the CSS
 
