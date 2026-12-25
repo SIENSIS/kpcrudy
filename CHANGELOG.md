@@ -5,6 +5,8 @@ Documentation is in English and Catalan: [README_EN.md](README_EN.md) · [README
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-25
+
 ### Added
 
 - **AJAX lists: `ajaxList(bool $enabled = true, array $options = [])`** (off by default; `Config\Kpcrudy::$ajaxList` for every
@@ -23,6 +25,8 @@ Documentation is in English and Catalan: [README_EN.md](README_EN.md) · [README
 
 - **Total of the list and the export without JOINs** when no condition can use the related or translated tables (no
   relation in the search, no `where()` closures or conditions on other tables, no `searchCallback()` or own filters).
+
+## [1.5.1] - 2026-12-23
 
 ### Fixed
 
@@ -209,6 +213,10 @@ Published on [Packagist](https://packagist.org/packages/siensis/kpcrudy) from th
 with `composer update siensis/kpcrudy`. The Composer package does not include the test application
 (`demo/`) nor the screenshots (`.gitattributes`); the documentation (`docs/`) is included.
 
+[1.6.0]: https://github.com/SIENSIS/kpcrudy/compare/v1.5.1...v1.6.0
+[1.5.1]: https://github.com/SIENSIS/kpcrudy/compare/v1.5.0...v1.5.1
+[1.5.0]: https://github.com/SIENSIS/kpcrudy/compare/v1.4.0...v1.5.0
+[1.4.0]: https://github.com/SIENSIS/kpcrudy/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/SIENSIS/kpcrudy/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/SIENSIS/kpcrudy/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/SIENSIS/kpcrudy/compare/v1.0.0...v1.1.0
